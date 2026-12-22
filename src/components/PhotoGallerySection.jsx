@@ -150,7 +150,7 @@ export default function PhotoGallerySection({
           <div className="space-y-3 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#380214] via-[#5c0725] to-[#380214] border border-[#d4af37]/50 text-[#f3e5ab] text-[11px] font-mono uppercase tracking-widest shadow-lg">
               <Camera size={13} className="text-[#d4af37]" />
-              <span>Vivid HDR 4K Visual Archive • 34 Luxury Suites • Nsugbe</span>
+              <span>Vivid HDR 4K Visual Archive • Luxury Suites • Nsugbe</span>
             </div>
 
             <h2 className="font-cinzel text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-wide text-white leading-tight">
@@ -158,7 +158,7 @@ export default function PhotoGallerySection({
             </h2>
 
             <p className="text-xs sm:text-sm md:text-base text-gray-300 leading-relaxed">
-              Explore our <strong className="text-white">34 luxury rooms & diplomatic suites</strong>, palatial architecture, VIP Don Julio 1942 bottle service, multi-channel Silent Disco sessions, and live DJ nights in hyper-realistic <strong className="text-[#f3e5ab]">Vivid HDR</strong> clarity.
+              Explore our <strong className="text-white">luxury rooms & diplomatic suites</strong>, palatial architecture, VIP Don Julio 1942 bottle service, multi-channel Silent Disco sessions, and live DJ nights in hyper-realistic <strong className="text-[#f3e5ab]">Vivid HDR</strong> clarity.
             </p>
           </div>
 

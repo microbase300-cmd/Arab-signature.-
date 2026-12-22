@@ -71,7 +71,7 @@ export default function SuitesPage({ onNavigate, onOpenBooking }) {
         <div className="relative z-10 max-w-6xl mx-auto space-y-5 sm:space-y-6">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#5c0725]/60 border border-[#d4af37]/40 text-[#f3e5ab] text-[10px] sm:text-xs font-mono tracking-widest">
             <Crown size={13} className="text-[#d4af37] flex-shrink-0" />
-            <span>34 LUXURY ROOMS & ARAB SUITES • 2 BUILDINGS</span>
+            <span>LUXURY ROOMS & ARAB SUITES • 2 BUILDINGS</span>
           </div>
 
           <h1 className="font-cinzel text-2xl sm:text-4xl md:text-5xl font-extrabold text-white tracking-wide leading-tight">
@@ -79,7 +79,7 @@ export default function SuitesPage({ onNavigate, onOpenBooking }) {
           </h1>
 
           <p className="text-xs sm:text-sm md:text-base text-gray-300 max-w-2xl mx-auto leading-relaxed px-1">
-            Our 34 luxury rooms and diplomatic suites are organized across <strong className="text-white">two buildings of the same hotel</strong> — the <strong className="text-[#f3e5ab]">Main Building (20 Rooms)</strong> and the <strong className="text-[#f3e5ab]">Extension Building (14 Rooms)</strong>. Select a building or category below to explore rates and room numbers.
+            Our luxury rooms and diplomatic suites are organized across <strong className="text-white">two buildings of the same hotel</strong> — the <strong className="text-[#f3e5ab]">Main Building (20 Rooms)</strong> and the <strong className="text-[#f3e5ab]">Extension Building (14 Rooms)</strong>. Select a building or category below to explore rates and room numbers.
           </p>
 
           {/* LEVEL 1: BUILDING WING SELECTOR CARDS (3-COLUMN RESPONSIVE) */}
@@ -89,7 +89,7 @@ export default function SuitesPage({ onNavigate, onOpenBooking }) {
                 id: 'all',
                 title: 'All Arab Suites',
                 subtitle: 'Main & Extension Buildings',
-                badge: '34 Rooms Total',
+                badge: 'All Buildings',
                 priceRange: '₦30,000 – ₦120,000',
                 categoriesText: 'All 6 Official Categories'
               },
@@ -161,7 +161,7 @@ export default function SuitesPage({ onNavigate, onOpenBooking }) {
               >
                 <Layers size={13} />
                 <span>
-                  All Categories ({selectedBuilding === 'main' ? 20 : selectedBuilding === 'extension' ? 14 : 34})
+                  All Categories{selectedBuilding === 'main' ? ' (20)' : selectedBuilding === 'extension' ? ' (14)' : ''}
                 </span>
               </button>
 
@@ -432,13 +432,13 @@ export default function SuitesPage({ onNavigate, onOpenBooking }) {
       <section className="py-12 sm:py-16 px-4 sm:px-6 max-w-7xl mx-auto border-t border-white/10">
         <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10 space-y-2">
           <span className="text-[10px] sm:text-xs font-mono uppercase tracking-widest text-[#d4af37] block">
-            COMPLETE 34-ROOM DIRECTORY BY BUILDING
+            COMPLETE ROOM DIRECTORY BY BUILDING
           </span>
           <h2 className="font-cinzel text-2xl sm:text-3xl font-extrabold text-white">
             Official Hotel Rate Boards
           </h2>
           <p className="text-xs sm:text-sm text-gray-400">
-            Side-by-side breakdown of all 34 rooms across our Main Building and Extension Building.
+            Side-by-side breakdown of all rooms across our Main Building and Extension Building.
           </p>
         </div>
 

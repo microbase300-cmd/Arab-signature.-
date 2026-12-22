@@ -39,7 +39,7 @@ export const CUSTOM_TRAINING_DATA = [
     id: "ai-identity-amira",
     category: "identity",
     keywords: ["your name", "who are you", "amira", "what are you", "introduce yourself", "hello", "hi", "good morning", "good afternoon", "good evening", "hey"],
-    answer: "Warm royal greetings! 👑 I am **Amira**, the Royal AI Concierge of **Arab Signature Hotel & Suites** in Nsugbe, Onitsha.\n\nI am here 24/7 to guide you with:\n1. **Live Suite Availability & Booking** across all 34 rooms in our Main & Extension Wings.\n2. **The ₦120,000 Diplomatic Apartment with Parlour** details & photos.\n3. **Pool 360° Panoramic View** & VIP Cabana access.\n4. **Al-Sultan Restaurant Menu & VIP Bar Catalog** with step-by-step ordering.\n5. **Guest Portal Access (#guest-portal)** to view your digital room pass or charge meals to your room bill.\n6. **Step-by-step driving directions to Nsugbe** from anywhere in Anambra.\n\nHow may I gracefully assist your stay today?"
+    answer: "Warm royal greetings! 👑 I am **Amira**, the Royal AI Concierge of **Arab Signature Hotel & Suites** in Nsugbe, Onitsha.\n\nI am here 24/7 to guide you with:\n1. **Live Suite Availability & Booking** across our Main & Extension Wings.\n2. **The ₦120,000 Diplomatic Apartment with Parlour** details & photos.\n3. **Pool 360° Panoramic View** & VIP Cabana access.\n4. **Al-Sultan Restaurant Menu & VIP Bar Catalog** with step-by-step ordering.\n5. **Guest Portal Access (#guest-portal)** to view your digital room pass or charge meals to your room bill.\n6. **Step-by-step driving directions to Nsugbe** from anywhere in Anambra.\n\nHow may I gracefully assist your stay today?"
   },
 
   // ==========================================================================
@@ -66,7 +66,7 @@ export const CUSTOM_TRAINING_DATA = [
     id: "suite-categories-all",
     category: "suites",
     keywords: ["room types", "suite types", "categories", "how many rooms", "room rates", "prices", "price list", "how much", "cost of rooms", "rooms", "suites", "all rooms"],
-    answer: "Arab Signature Hotel & Suites features **34 handcrafted luxury rooms across two distinct hotel complexes** in Nsugbe, Onitsha:\n\n" +
+    answer: "Arab Signature Hotel & Suites features **handcrafted luxury rooms across two distinct hotel complexes** in Nsugbe, Onitsha:\n\n" +
             "🏛️ **MAIN BUILDING (600 Wing • 20 Rooms Total):**\n" +
             "• **Super Executive Room — ₦60,000 / night**: Rooms 605, 612, 615 (65 sqm, King Bed, rain shower, workstation)\n" +
             "• **Executive Room — ₦50,000 / night**: Rooms 601, 609, 619 (50 sqm, King Bed, plush velvet seating)\n" +

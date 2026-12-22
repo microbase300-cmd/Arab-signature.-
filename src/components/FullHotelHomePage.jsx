@@ -973,7 +973,7 @@ export default function FullHotelHomePage({ themeId = 1, onOpenBooking, onSelect
             {/* Category Filter Pills */}
             <div className="flex flex-wrap gap-2 text-xs">
               {[
-                { id: 'all', label: 'All 34 Residences' },
+                { id: 'all', label: 'All Residences' },
                 { id: 'main', label: 'Main Building (20)' },
                 { id: 'extension', label: 'Extension Building (14)' },
                 { id: 'suites', label: 'Suites (₦120k)' },

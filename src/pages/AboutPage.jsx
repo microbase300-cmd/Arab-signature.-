@@ -32,7 +32,7 @@ export default function AboutPage({ onNavigate, onOpenBooking }) {
   ];
 
   const quickStats = [
-    { label: 'Inventory', value: '34 Luxury Suites' },
+    { label: 'Inventory', value: 'Luxury Suites' },
     { label: 'Location', value: 'Nsugbe, Onitsha' },
     { label: 'Power Supply', value: '100% Uninterrupted' },
     { label: 'Protection', value: '24/7 Armed Security' }
@@ -89,7 +89,7 @@ export default function AboutPage({ onNavigate, onOpenBooking }) {
           {/* Structured, Bite-Sized Story Paragraphs */}
           <div className="space-y-3 sm:space-y-4 text-xs sm:text-sm md:text-base text-gray-200 leading-relaxed">
             <p>
-              Welcome to <strong className="text-white font-semibold">Arab Signature Hotel & Suites</strong>. Featuring 34 exquisitely finished luxury rooms and diplomatic suites, our sanctuary was conceived to provide distinguished travelers with an elevated standard of privacy, refinement, and serenity away from the commercial bustle of Onitsha.
+              Welcome to <strong className="text-white font-semibold">Arab Signature Hotel & Suites</strong>. Featuring exquisitely finished luxury rooms and diplomatic suites, our sanctuary was conceived to provide distinguished travelers with an elevated standard of privacy, refinement, and serenity away from the commercial bustle of Onitsha.
             </p>
             <p>
               Whether visiting Anambra State for corporate business, commercial commerce, or a private leisure retreat, our guests enjoy state-of-the-art amenities, uninterrupted industrial power, round-the-clock armed security, and dedicated butler care tailored to the highest standards of excellence.

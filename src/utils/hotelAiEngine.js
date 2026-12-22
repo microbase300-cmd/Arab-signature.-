@@ -143,7 +143,7 @@ export const hotelAiEngine = {
       isAvailabilityReport: true,
       availableCount: availableRooms.length,
       text: `🏨 **Amira's Live Suite Availability & Inventory Report (Nsugbe, Onitsha):**\n\n` +
-            `Across our **34 total luxury suites & residences** in our Main & Extension Wings, we currently have **${availableRooms.length} room${availableRooms.length === 1 ? '' : 's'} ready for immediate check-in**:\n\n` +
+            `Across our **luxury suites & residences** in our Main & Extension Wings, we currently have **${availableRooms.length} room${availableRooms.length === 1 ? '' : 's'} ready for immediate check-in**:\n\n` +
             `👑 **Flagship Luxury:**\n` +
             `• **Diplomatic Apartment with Parlour (${suitesRate}/night):** ${suitesAvail > 0 ? `🟢 **${suitesAvail} available** (Suites 107 & 114, Extension Wing • Private Parlour Living Room + King Bed)` : '🔴 Fully Booked Tonight'}\n\n` +
             `✨ **Executive & Luxury Rooms:**\n` +
@@ -451,7 +451,7 @@ export const hotelAiEngine = {
       // 10. GENERAL LUXURY CONCIERGE FALLBACK
       // ========================================================
       return {
-        text: `Warm royal greetings! I am **Amira**, the Royal AI Concierge at **Arab Signature Hotel & Suites** in Nsugbe, Onitsha. We are an ultra-luxury hospitality retreat offering 34 handcrafted suites across our Main & Extension Wings, Olympic-grade poolside cabanas with 360° views, Al-Sultan royal dining, and 24/7 uninterrupted power.\n\n` +
+        text: `Warm royal greetings! I am **Amira**, the Royal AI Concierge at **Arab Signature Hotel & Suites** in Nsugbe, Onitsha. We are an ultra-luxury hospitality retreat offering handcrafted suites across our Main & Extension Wings, Olympic-grade poolside cabanas with 360° views, Al-Sultan royal dining, and 24/7 uninterrupted power.\n\n` +
               `I can guide you step by step with:\n` +
               `• **Suite Bookings & Paystack Payments** (select duration & calculate stay cost)\n` +
               `• **The ₦120,000 Diplomatic Apartment with Parlour** details & interior photos\n` +

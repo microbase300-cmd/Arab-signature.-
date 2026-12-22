@@ -148,7 +148,7 @@ export default function HomePage({ onNavigate, onOpenBooking }) {
 
           {/* Refined Executive Subtitle */}
           <p className="max-w-2xl mx-auto text-xs sm:text-base text-gray-200/95 font-light leading-relaxed px-2">
-            Retreat to 34 private royal suites and parlour apartments across our Main Palace and Extension Wings—complete with 24/7 uninterrupted power, an Olympic poolside oasis, and Al-Sultan gourmet dining.
+            Retreat to private royal suites and parlour apartments across our Main Palace and Extension Wings—complete with 24/7 uninterrupted power, an Olympic poolside oasis, and Al-Sultan gourmet dining.
           </p>
 
           {/* Primary Luxury CTAs */}
@@ -280,7 +280,7 @@ export default function HomePage({ onNavigate, onOpenBooking }) {
               <Building2 size={18} />
             </div>
             <div>
-              <div className="font-cinzel text-sm sm:text-base font-bold text-white">34 Luxury Suites</div>
+              <div className="font-cinzel text-sm sm:text-base font-bold text-white">Luxury Suites</div>
               <p className="text-[11px] text-gray-400">Main Palace &amp; Extension Wings</p>
             </div>
           </div>
@@ -339,7 +339,7 @@ export default function HomePage({ onNavigate, onOpenBooking }) {
               onClick={() => onNavigate('suites')}
               className="self-start sm:self-auto px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-[#d4af37]/35 text-[#f3e5ab] text-xs font-bold flex items-center gap-1.5 transition-all"
             >
-              <span>Compare All 34 Suites</span>
+              <span>Compare All Suites</span>
               <ChevronRight size={14} />
             </button>
           </div>

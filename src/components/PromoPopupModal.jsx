@@ -934,7 +934,7 @@ export default function PromoPopupModal({
                     onClick={handleExploreSuites}
                     className="py-2.5 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white text-xs font-medium tracking-wide transition-all flex items-center justify-center gap-1"
                   >
-                    <span>Explore 34 Suites</span>
+                    <span>Explore Suites</span>
                   </button>
                 </div>
               </div>
