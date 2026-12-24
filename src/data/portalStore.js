@@ -2957,16 +2957,16 @@ export const portalStore = {
       reason: reasonText
     });
 
-    // 4. Intercom Broadcast to CEO and Chief Accountant
+    // 4. Intercom Broadcast to CEO and Management / Accountant
     this.sendIntercomMessage({
       senderName: staffName,
       senderBadge: 'RECEPTION',
-      text: `🚨 CANCELLATION REQUESTED: Reservation ${effectiveId} (${effectiveGuest}, Room #${effectiveRoom || 'N/A'}) requested for cancellation. Reason: "${reasonText}". Sent to CEO & Chief Accountant for audit confirmation.`,
+      text: `🚨 CANCELLATION REQUESTED: Reservation ${effectiveId} (${effectiveGuest}, Room #${effectiveRoom || 'N/A'}) requested for cancellation. Reason: "${reasonText}". Sent to CEO & Management (Accountant) for authorization or decline.`,
       recipient: 'all'
     });
 
     // 5. Activity Log & Window Events
-    this.logActivity(`⚠️ RESERVATION CANCELLATION REQUESTED: ${effectiveId} (${effectiveGuest}, Room #${effectiveRoom}) by ${staffName}. Awaiting Chief Accountant confirmation.`);
+    this.logActivity(`⚠️ RESERVATION CANCELLATION REQUESTED: ${effectiveId} (${effectiveGuest}, Room #${effectiveRoom}) by ${staffName}. Awaiting CEO or Management authorization.`);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ash_cancellation_requested', {
         detail: { bookingId: effectiveId, roomNumber: effectiveRoom, requestedBy: staffName, reason: reasonText }
@@ -2977,7 +2977,7 @@ export const portalStore = {
     return { success: true, bookingId: effectiveId };
   },
 
-  confirmReservationCancellation(bookingId, accountantName = 'Chief Accountant', notes = '') {
+  confirmReservationCancellation(bookingId, approverName = 'Management', notes = '', approverBadge = 'MANAGEMENT') {
     const bookings = this.getBookings();
     let targetBooking = bookings.find(b => b.id === bookingId);
     let targetRoomNum = targetBooking?.roomNumber;
@@ -2993,13 +2993,15 @@ export const portalStore = {
           ...b,
           status: 'Cancelled',
           cancelledAt: new Date().toLocaleString(),
-          cancelledBy: accountantName,
+          cancelledBy: approverName,
           cancellationRequest: {
             ...(b.cancellationRequest || {}),
             pendingApproval: false,
             approvedAt: new Date().toLocaleString(),
-            approvedBy: accountantName,
-            accountantNotes: notes
+            approvedBy: approverName,
+            approvedByRole: approverBadge,
+            accountantNotes: notes,
+            approverNotes: notes
           }
         };
       }
@@ -3016,7 +3018,7 @@ export const portalStore = {
     // Update notification status
     const notifs = this.getCancellationNotifications().map(n => {
       if (n.bookingId === bookingId || n.roomNumber === targetRoomNum) {
-        return { ...n, status: 'approved', approvedBy: accountantName, approvedAt: new Date().toLocaleString() };
+        return { ...n, status: 'approved', approvedBy: approverName, approvedAt: new Date().toLocaleString() };
       }
       return n;
     });
@@ -3025,26 +3027,22 @@ export const portalStore = {
     // Intercom Announcement
     const guestLabel = targetBooking?.guestName || 'Guest';
     this.sendIntercomMessage({
-      senderName: accountantName,
-      senderBadge: 'FINANCE',
-      text: `✅ CANCELLATION APPROVED: Chief Accountant ${accountantName} confirmed cancellation of Reservation ${bookingId} (${guestLabel}). Room #${targetRoomNum || 'N/A'} is now officially VACANT & AVAILABLE for booking.`,
+      senderName: approverName,
+      senderBadge: approverBadge,
+      text: `✅ CANCELLATION AUTHORIZED: ${approverName} authorized cancellation of Reservation ${bookingId} (${guestLabel}). Room #${targetRoomNum || 'N/A'} is now officially VACANT & AVAILABLE for booking.`,
       recipient: 'all'
     });
 
-    this.logActivity(`✅ RESERVATION CANCELLATION CONFIRMED: ${bookingId} (${guestLabel}) approved by Chief Accountant ${accountantName}. Room #${targetRoomNum} is now AVAILABLE.`);
+    this.logActivity(`✅ RESERVATION CANCELLATION AUTHORIZED: ${bookingId} (${guestLabel}) approved by ${approverName}. Room #${targetRoomNum} is now AVAILABLE.`);
 
-    if (targetBooking) {
-      this.pushBookingToCloud({
-        ...targetBooking,
-        status: 'Cancelled',
-        cancelledAt: new Date().toLocaleString(),
-        cancelledBy: accountantName
-      });
+    const updatedRecord = updatedBookings.find(b => targetBooking && b.id === targetBooking.id);
+    if (updatedRecord) {
+      this.pushBookingToCloud(updatedRecord);
     }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ash_cancellation_confirmed', {
-        detail: { bookingId, roomNumber: targetRoomNum, accountantName }
+        detail: { bookingId, roomNumber: targetRoomNum, approverName, accountantName: approverName }
       }));
       window.dispatchEvent(new CustomEvent('ash_bookings_updated', { detail: { bookings: updatedBookings } }));
     }
@@ -3052,7 +3050,7 @@ export const portalStore = {
     return { success: true };
   },
 
-  rejectReservationCancellation(bookingId, accountantName = 'Chief Accountant', reason = '') {
+  rejectReservationCancellation(bookingId, approverName = 'Management', reason = '', approverBadge = 'MANAGEMENT') {
     const bookings = this.getBookings();
     let targetBooking = bookings.find(b => b.id === bookingId);
     let targetRoomNum = targetBooking?.roomNumber;
@@ -3071,7 +3069,8 @@ export const portalStore = {
             ...(b.cancellationRequest || {}),
             pendingApproval: false,
             rejectedAt: new Date().toLocaleString(),
-            rejectedBy: accountantName,
+            rejectedBy: approverName,
+            rejectedByRole: approverBadge,
             rejectionReason: reason
           }
         };
@@ -3089,7 +3088,7 @@ export const portalStore = {
     // Update notifications
     const notifs = this.getCancellationNotifications().map(n => {
       if (n.bookingId === bookingId || n.roomNumber === targetRoomNum) {
-        return { ...n, status: 'rejected', rejectedBy: accountantName, rejectionReason: reason };
+        return { ...n, status: 'rejected', rejectedBy: approverName, rejectionReason: reason };
       }
       return n;
     });
@@ -3097,15 +3096,23 @@ export const portalStore = {
 
     const guestLabel = targetBooking?.guestName || 'Guest';
     this.sendIntercomMessage({
-      senderName: accountantName,
-      senderBadge: 'FINANCE',
-      text: `❌ CANCELLATION REJECTED: Chief Accountant ${accountantName} rejected cancellation for ${bookingId} (${guestLabel}). Reason: "${reason || 'Reservation remains valid'}". Reservation remains CONFIRMED.`,
+      senderName: approverName,
+      senderBadge: approverBadge,
+      text: `❌ CANCELLATION DECLINED: ${approverName} declined cancellation for ${bookingId} (${guestLabel}). Reason: "${reason || 'Reservation remains valid'}". Reservation remains CONFIRMED.`,
       recipient: 'all'
     });
 
-    this.logActivity(`❌ RESERVATION CANCELLATION REJECTED: ${bookingId} (${guestLabel}) by Chief Accountant ${accountantName}. Reservation remains CONFIRMED.`);
+    this.logActivity(`❌ RESERVATION CANCELLATION DECLINED: ${bookingId} (${guestLabel}) by ${approverName}. Reservation remains CONFIRMED.`);
+
+    const updatedRecord = updatedBookings.find(b => targetBooking && b.id === targetBooking.id);
+    if (updatedRecord) {
+      this.pushBookingToCloud(updatedRecord);
+    }
 
     if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ash_cancellation_rejected', {
+        detail: { bookingId, roomNumber: targetRoomNum, approverName, reason }
+      }));
       window.dispatchEvent(new CustomEvent('ash_bookings_updated', { detail: { bookings: updatedBookings } }));
     }
 

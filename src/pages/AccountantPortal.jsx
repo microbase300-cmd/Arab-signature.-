@@ -38,8 +38,10 @@ export default function AccountantPortal({ onNavigate }) {
 
   const [currentUser, setCurrentUser] = useState(null);
   const [bookings, setBookings] = useState([]);
+  const [rooms, setRooms] = useState([]);
+  const [activityLogs, setActivityLogs] = useState([]);
   const [diningOrders, setDiningOrders] = useState([]);
-  const [activeTab, setActiveTab] = useState('spreadsheet'); // 'spreadsheet' | 'overview' | 'folios' | 'suites' | 'dining' | 'report'
+  const [activeTab, setActiveTab] = useState('operations'); // 'operations' | 'spreadsheet' | 'overview' | 'folios' | 'suites' | 'dining' | 'report'
   const [searchQuery, setSearchQuery] = useState('');
   const [diningTypeFilter, setDiningTypeFilter] = useState('all'); // 'all' | 'food' | 'drinks' | 'unpaid'
   const [feedbackMsg, setFeedbackMsg] = useState('');
@@ -114,6 +116,8 @@ export default function AccountantPortal({ onNavigate }) {
 
   const refreshAll = () => {
     setBookings(portalStore.getBookings());
+    setRooms(portalStore.getRooms());
+    setActivityLogs(portalStore.getActivityLogs());
     setDiningOrders(portalStore.getDiningOrders());
     setPendingCancellations(portalStore.getPendingCancellations());
     setPendingEarlyTerminations(portalStore.getPendingEarlyTerminations());
@@ -124,23 +128,29 @@ export default function AccountantPortal({ onNavigate }) {
   };
 
   const handleConfirmCancellation = (bookingId) => {
-    const accountantName = currentUser?.name || 'Chief Accountant';
-    const notes = window.prompt("Accountant Audit Notes for Cancellation Approval:", "Payment settlement & cancellation audited by Finance.");
+    const approverName = currentUser?.name
+      ? `${currentUser.name} (${currentUser.role === 'admin' ? 'CEO' : 'Management'})`
+      : 'Management & Accountant';
+    const badge = currentUser?.role === 'admin' ? 'CEO' : 'MANAGEMENT';
+    const notes = window.prompt("Management Authorization Notes for Cancellation:", "Cancellation reviewed & authorized by Management / Finance.");
     if (notes === null) return; // User cancelled prompt
 
-    portalStore.confirmReservationCancellation(bookingId, accountantName, notes);
+    portalStore.confirmReservationCancellation(bookingId, approverName, notes, badge);
     refreshAll();
-    showToast(`✓ Cancellation approved for ${bookingId}. The room is now officially available for booking.`);
+    showToast(`✓ Cancellation authorized for ${bookingId}. The room is now officially available for booking.`);
   };
 
   const handleRejectCancellation = (bookingId) => {
-    const accountantName = currentUser?.name || 'Chief Accountant';
-    const reason = window.prompt("Reason for Rejecting Cancellation (sent to Front Desk & CEO):", "Payment already finalized or guest confirmed arrival.");
+    const approverName = currentUser?.name
+      ? `${currentUser.name} (${currentUser.role === 'admin' ? 'CEO' : 'Management'})`
+      : 'Management & Accountant';
+    const badge = currentUser?.role === 'admin' ? 'CEO' : 'MANAGEMENT';
+    const reason = window.prompt("Reason for Declining Cancellation (sent to Front Desk & CEO):", "Payment finalized or guest confirmed arrival.");
     if (reason === null) return;
 
-    portalStore.rejectReservationCancellation(bookingId, accountantName, reason);
+    portalStore.rejectReservationCancellation(bookingId, approverName, reason, badge);
     refreshAll();
-    showToast(`Reservation ${bookingId} cancellation rejected. Reservation remains active.`);
+    showToast(`Cancellation request for ${bookingId} declined. Reservation remains confirmed.`);
   };
 
   const handleConfirmEarlyTermination = (bookingId) => {
@@ -178,22 +188,28 @@ export default function AccountantPortal({ onNavigate }) {
 
     const handleSync = () => refreshAll();
     window.addEventListener('ash_bookings_updated', handleSync);
+    window.addEventListener('ash_rooms_updated', handleSync);
     window.addEventListener('ash_cancellation_requested', handleSync);
     window.addEventListener('ash_cancellation_confirmed', handleSync);
+    window.addEventListener('ash_cancellation_rejected', handleSync);
     window.addEventListener('ash_early_termination_requested', handleSync);
     window.addEventListener('ash_early_termination_confirmed', handleSync);
     window.addEventListener('ash_early_termination_rejected', handleSync);
     const unsubDining = portalStore.subscribeDiningOrders(handleSync);
+    const unsubRooms = portalStore.subscribeRooms(handleSync);
 
     return () => {
       clearInterval(clock);
       window.removeEventListener('ash_bookings_updated', handleSync);
+      window.removeEventListener('ash_rooms_updated', handleSync);
       window.removeEventListener('ash_cancellation_requested', handleSync);
       window.removeEventListener('ash_cancellation_confirmed', handleSync);
+      window.removeEventListener('ash_cancellation_rejected', handleSync);
       window.removeEventListener('ash_early_termination_requested', handleSync);
       window.removeEventListener('ash_early_termination_confirmed', handleSync);
       window.removeEventListener('ash_early_termination_rejected', handleSync);
       unsubDining();
+      unsubRooms();
     };
   }, []);
 
@@ -623,15 +639,15 @@ export default function AccountantPortal({ onNavigate }) {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-cinzel font-bold text-base sm:text-lg text-white tracking-wide">
-                Accountant & Financial Audit Portal
+                Management &amp; Accountant Operations Portal
               </h1>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 flex items-center gap-1">
-                <Calculator size={11} />
-                <span>FINANCE CONTROLLER</span>
+                <ShieldCheck size={11} />
+                <span>OPERATIONS &amp; FINANCE</span>
               </span>
             </div>
             <p className="text-[11px] text-gray-400">
-              Arab Signature Hotel & Suites • Suites (ARS) • Food (ARB-FDD) • Drinks (ARB-DRK) • Live Calculation Sheet
+              Arab Signature Hotel &amp; Suites • Operational Oversight, Approvals, Suites, Kitchen &amp; Financial Control
             </p>
           </div>
         </div>
@@ -780,7 +796,7 @@ export default function AccountantPortal({ onNavigate }) {
                 </div>
               </div>
               <p className="text-xs text-rose-200/90 max-w-md">
-                Front Desk submitted reservation cancellation requests. As Chief Accountant, you must audit payment settlement &amp; confirm cancellation before the room is officially released as Available.
+                Front Desk submitted reservation cancellation requests with reasons. Either <strong>Management (Accountant)</strong> or the <strong>CEO</strong> can authorize releasing the room or decline the request.
               </p>
             </div>
 
@@ -829,16 +845,16 @@ export default function AccountantPortal({ onNavigate }) {
                       className="flex-1 py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
                     >
                       <Check size={14} className="stroke-[2.5]" />
-                      <span>✓ Confirm &amp; Release Room</span>
+                      <span>✓ Authorize &amp; Release Room</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleRejectCancellation(pc.id)}
-                      className="py-2 px-3 rounded-lg bg-white/10 hover:bg-white/15 text-gray-300 hover:text-white font-medium text-xs flex items-center justify-center gap-1 transition-all cursor-pointer"
+                      className="py-2 px-3 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 hover:text-white font-bold text-xs flex items-center justify-center gap-1 transition-all cursor-pointer"
                     >
                       <X size={14} />
-                      <span>Reject</span>
+                      <span>Decline</span>
                     </button>
                   </div>
                 </div>
@@ -962,7 +978,8 @@ export default function AccountantPortal({ onNavigate }) {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-4 print:hidden">
           <div className="flex flex-wrap items-center gap-1.5 bg-[#16030c] p-1.5 rounded-2xl border border-white/10">
             {[
-              { id: 'spreadsheet', label: 'Advanced Spreadsheet', icon: Calculator },
+              { id: 'operations', label: 'Operations & Approvals', icon: Building2 },
+              { id: 'spreadsheet', label: 'Financial Spreadsheet', icon: Calculator },
               { id: 'overview', label: 'Channels & Overview', icon: TrendingUp },
               { id: 'folios', label: `In-Lodge Folios (${activeStaysWithFolios.length})`, icon: Receipt },
               { id: 'suites', label: `Suites ARS (${validBookings.length})`, icon: Building2 },
@@ -1047,6 +1064,184 @@ export default function AccountantPortal({ onNavigate }) {
             </div>
           </div>
         )}
+
+        {/* ============================================================
+            TAB 0: OPERATIONAL MANAGEMENT COMMAND HUB (DEFAULT VIEW)
+            ============================================================ */}
+        {activeTab === 'operations' && (() => {
+          const totalRoomsCount = rooms.length;
+          const occupiedRoomsCount = rooms.filter((r) => r.status === 'occupied').length;
+          const reservedRoomsCount = rooms.filter((r) => r.status === 'reserved').length;
+          const availableRoomsCount = rooms.filter((r) => r.status === 'available').length;
+          const cleaningRoomsCount = rooms.filter((r) => r.status === 'cleaning').length;
+          const occupancyPct = totalRoomsCount > 0
+            ? Math.round(((occupiedRoomsCount + reservedRoomsCount) / totalRoomsCount) * 100)
+            : 0;
+          const pendingDiningQueue = validDining.filter((o) => {
+            const s = String(o.orderStatus || '').toLowerCase();
+            return !s.includes('picked up') && !s.includes('delivered') && !s.includes('cancel');
+          });
+          const pendingArrivals = validBookings.filter((b) =>
+            ['Confirmed', 'Reservation Hold'].includes(b.status)
+          );
+          const totalPendingApprovals = pendingCancellations.length + pendingEarlyTerminations.length;
+          const mainWingRooms = rooms.filter((r) => r.building === 'Main Building' || String(r.roomNumber).startsWith('6'));
+          const extWingRooms = rooms.filter((r) => r.building === 'Extension Building' || String(r.roomNumber).startsWith('1'));
+
+          const getRoomTileClass = (status) => {
+            if (status === 'occupied') return 'bg-rose-950/70 border-rose-500/60 text-rose-200';
+            if (status === 'reserved') return 'bg-sky-950/70 border-sky-500/60 text-sky-200';
+            if (status === 'cleaning') return 'bg-amber-950/70 border-amber-500/60 text-amber-200';
+            if (status === 'cancellation_pending' || status === 'early_termination_pending') {
+              return 'bg-fuchsia-950/80 border-fuchsia-400 text-fuchsia-200 animate-pulse';
+            }
+            return 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200';
+          };
+
+          return (
+            <div className="space-y-5">
+              {/* Operational Pulse KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="p-4 rounded-2xl bg-[#16030c] border border-[#d4af37]/40">
+                  <span className="text-[10px] font-mono uppercase text-gray-400 block">Live Occupancy</span>
+                  <div className="font-mono text-2xl font-black text-[#f3e5ab] mt-1">{occupancyPct}%</div>
+                  <span className="text-[10px] text-gray-300 font-mono">{occupiedRoomsCount} Occupied • {reservedRoomsCount} Reserved</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#16030c] border border-emerald-500/35">
+                  <span className="text-[10px] font-mono uppercase text-emerald-300 block">Ready to Sell</span>
+                  <div className="font-mono text-2xl font-black text-emerald-400 mt-1">{availableRoomsCount}</div>
+                  <span className="text-[10px] text-gray-400 font-mono">{cleaningRoomsCount} Cleaning / Prep</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#16030c] border border-sky-500/35">
+                  <span className="text-[10px] font-mono uppercase text-sky-300 block">Awaiting Check-In</span>
+                  <div className="font-mono text-2xl font-black text-sky-300 mt-1">{pendingArrivals.length}</div>
+                  <span className="text-[10px] text-gray-400 font-mono">Confirmed / Holds</span>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#16030c] border border-amber-500/35">
+                  <span className="text-[10px] font-mono uppercase text-amber-300 block">Kitchen &amp; Bar Queue</span>
+                  <div className="font-mono text-2xl font-black text-amber-300 mt-1">{pendingDiningQueue.length}</div>
+                  <span className="text-[10px] text-gray-400 font-mono">Active Unfulfilled Orders</span>
+                </div>
+                <div className={`p-4 rounded-2xl border ${totalPendingApprovals > 0 ? 'bg-rose-950/60 border-rose-500' : 'bg-[#16030c] border-white/10'}`}>
+                  <span className={`text-[10px] font-mono uppercase block ${totalPendingApprovals > 0 ? 'text-rose-200 font-bold' : 'text-gray-400'}`}>
+                    Management Approvals
+                  </span>
+                  <div className={`font-mono text-2xl font-black mt-1 ${totalPendingApprovals > 0 ? 'text-rose-300' : 'text-white'}`}>
+                    {totalPendingApprovals}
+                  </div>
+                  <span className="text-[10px] text-gray-300 font-mono">
+                    {pendingCancellations.length} Cancel • {pendingEarlyTerminations.length} Early Out
+                  </span>
+                </div>
+              </div>
+
+              {/* Dual-Wing Live Room Operations Map */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {[
+                  { label: 'Main Building Operations (600 Wing)', list: mainWingRooms },
+                  { label: 'Extension Wing Operations (100 Wing)', list: extWingRooms }
+                ].map((wing) => (
+                  <div key={wing.label} className="p-4 rounded-2xl bg-[#16030c] border border-[#d4af37]/30 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h3 className="font-cinzel font-bold text-sm text-[#f3e5ab] flex items-center gap-2">
+                        <Building2 size={15} className="text-[#d4af37]" />
+                        <span>{wing.label}</span>
+                      </h3>
+                      <span className="text-[10px] font-mono text-gray-400">
+                        {wing.list.filter((r) => r.status === 'available').length} Available / {wing.list.length} Total
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+                      {wing.list.map((rm) => (
+                        <div
+                          key={rm.roomNumber}
+                          className={`p-2 rounded-xl border text-center ${getRoomTileClass(rm.status)}`}
+                          title={`Room #${rm.roomNumber} • ${rm.name} • ₦${Number(rm.price || 0).toLocaleString()} • ${rm.status}${rm.currentGuest ? ` (${rm.currentGuest})` : ''}`}
+                        >
+                          <div className="font-mono font-black text-xs text-white">#{rm.roomNumber}</div>
+                          <div className="text-[9px] uppercase font-mono truncate mt-0.5">
+                            {rm.status === 'cancellation_pending' ? 'Cancel?' : rm.status === 'early_termination_pending' ? 'Early?' : rm.status}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Lower Row: Active Kitchen/Bar Queue + Staff Operations Feed */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-6 p-4 rounded-2xl bg-[#16030c] border border-white/10 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-cinzel font-bold text-sm text-white flex items-center gap-2">
+                      <Utensils size={15} className="text-[#d4af37]" />
+                      <span>Active Kitchen &amp; Bar Operations</span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('dining')}
+                      className="text-[11px] font-mono text-[#d4af37] hover:underline cursor-pointer"
+                    >
+                      View All Orders →
+                    </button>
+                  </div>
+                  {pendingDiningQueue.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-gray-400 bg-black/30 rounded-xl border border-white/5">
+                      All food &amp; drink orders are currently fulfilled.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {pendingDiningQueue.slice(0, 8).map((ord) => (
+                        <div key={ord.id} className="p-3 rounded-xl bg-black/50 border border-white/10 flex items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-[#f3e5ab]">{ord.id}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-mono uppercase">
+                                {ord.orderStatus || 'Preparing'}
+                              </span>
+                            </div>
+                            <div className="text-gray-300 truncate mt-0.5">
+                              {ord.guestName} • {ord.serviceLocation}
+                            </div>
+                          </div>
+                          <span className="font-mono font-bold text-emerald-400 shrink-0">
+                            ₦{Number(ord.amount || 0).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="lg:col-span-6 p-4 rounded-2xl bg-[#16030c] border border-white/10 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-cinzel font-bold text-sm text-white flex items-center gap-2">
+                      <ShieldCheck size={15} className="text-[#d4af37]" />
+                      <span>Live Staff Activity &amp; Audit Feed</span>
+                    </h3>
+                    <span className="text-[10px] font-mono text-gray-400">Latest {Math.min(12, activityLogs.length)} events</span>
+                  </div>
+                  {activityLogs.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-gray-400 bg-black/30 rounded-xl border border-white/5">
+                      No recent operational events recorded yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {activityLogs.slice(0, 12).map((log, i) => (
+                        <div key={log.id || i} className="p-2.5 rounded-xl bg-black/50 border border-white/10 text-xs flex items-start justify-between gap-2">
+                          <span className="text-gray-200 leading-snug">{log.action || log.message || String(log)}</span>
+                          <span className="text-[10px] font-mono text-gray-500 shrink-0">
+                            {log.timestamp || ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ============================================================
             TAB 1: ADVANCED FINANCIAL CALCULATION SPREADSHEET

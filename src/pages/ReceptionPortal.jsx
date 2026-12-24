@@ -606,7 +606,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
       }
     }, 1500);
 
-    // 3.5 Recurring 2-Minute Front Desk Reminder for Unready Dining Orders
+    // 3.5 Recurring 5-Minute Front Desk Reminder for Unready Dining Orders & Pending Bookings
     const isUnreadyDiningOrder = (ord) => {
       const s = String(ord?.orderStatus || '').toLowerCase();
       return (
@@ -617,32 +617,49 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
       );
     };
 
-    const checkUnreadyOrdersReminder = () => {
+    const isPendingArrivalBooking = (b) => {
+      const s = String(b?.status || '').trim();
+      return s === 'Confirmed' || s === 'Reservation Hold';
+    };
+
+    const checkPendingStaffReminders = () => {
       const desk = getDeskBuilding();
-      // Extension receptionist cannot confirm or fulfill food & drink orders; reminder is for Main Building only!
-      if (desk === 'Extension Building') {
-        return;
-      }
+      // Pending food & drink orders reminder applies to Main Building kitchen fulfillment
       const allOrders = portalStore.getDiningOrders();
-      const pending = allOrders.filter((o) => isDeskDiningOrder(o) && isUnreadyDiningOrder(o));
-      if (pending.length > 0) {
+      const pendingOrders = desk === 'Extension Building'
+        ? []
+        : allOrders.filter((o) => isDeskDiningOrder(o) && isUnreadyDiningOrder(o));
+
+      // Pending room bookings awaiting check-in for this desk
+      const allBookings = portalStore.getBookings();
+      const pendingBookings = allBookings.filter((b) => isDeskBooking(b) && isPendingArrivalBooking(b));
+
+      if (pendingOrders.length > 0 || pendingBookings.length > 0) {
         if (!isMutedRef.current) {
-          playLoudDiningOrderAlert();
+          if (pendingOrders.length > 0) {
+            playLoudDiningOrderAlert();
+          } else {
+            playLoudReservationAlert();
+          }
         }
         setPendingOrdersReminder({
-          orders: pending,
+          orders: pendingOrders,
+          bookings: pendingBookings,
           alertTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           timestamp: Date.now()
         });
-        showToast(`⏰ 2-MIN REMINDER: ${pending.length} order(s) waiting for kitchen/bar! Mark Ready when prepared.`);
+        const parts = [];
+        if (pendingBookings.length > 0) parts.push(`${pendingBookings.length} booking(s) awaiting check-in`);
+        if (pendingOrders.length > 0) parts.push(`${pendingOrders.length} order(s) waiting for kitchen/bar`);
+        showToast(`⏰ 5-MIN REMINDER: ${parts.join(' • ')}`);
       } else {
         setPendingOrdersReminder(null);
       }
     };
 
-    // Check once after 10s warmup, then run every 2 minutes (120,000 ms)
-    const warmupTimer = setTimeout(checkUnreadyOrdersReminder, 10000);
-    const diningReminderInterval = setInterval(checkUnreadyOrdersReminder, 2 * 60 * 1000);
+    // Check once after 10s warmup, then repeat every 5 minutes (300,000 ms)
+    const warmupTimer = setTimeout(checkPendingStaffReminders, 10000);
+    const diningReminderInterval = setInterval(checkPendingStaffReminders, 5 * 60 * 1000);
 
     return () => {
       clearTimeout(warmupTimer);
@@ -752,11 +769,14 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
     } else if (freshOrder) {
       setVerifiedOrder(freshOrder);
     }
-    // Remove from pending 2-minute reminder if status is ready or completed
+    // Remove from pending 5-minute reminder if status is ready or completed
     setPendingOrdersReminder((prev) => {
-      if (!prev?.orders) return null;
-      const remaining = prev.orders.filter((o) => o.id !== orderId);
-      return remaining.length > 0 ? { ...prev, orders: remaining } : null;
+      if (!prev) return null;
+      const remainingOrders = (prev.orders || []).filter((o) => o.id !== orderId);
+      const remainingBookings = prev.bookings || [];
+      return (remainingOrders.length > 0 || remainingBookings.length > 0)
+        ? { ...prev, orders: remainingOrders, bookings: remainingBookings }
+        : null;
     });
     if (incomingDiningAlert?.id === orderId) {
       setIncomingDiningAlert(null);
@@ -1864,8 +1884,8 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
         </div>
       )}
 
-      {/* 2-Minute Recurring Front Desk Reminder Banner for Unready Dining Orders */}
-      {pendingOrdersReminder && pendingOrdersReminder.orders?.length > 0 && (
+      {/* 5-Minute Recurring Front Desk Reminder Banner for Pending Bookings & Unready Dining Orders */}
+      {pendingOrdersReminder && ((pendingOrdersReminder.orders?.length || 0) > 0 || (pendingOrdersReminder.bookings?.length || 0) > 0) && (
         <div className="bg-gradient-to-r from-amber-500 via-rose-500 to-[#d4af37] text-black px-4 sm:px-8 py-3.5 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-black/40 animate-pulse">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-black text-amber-300 flex items-center justify-center flex-shrink-0 shadow-lg">
@@ -1874,21 +1894,32 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-extrabold text-xs tracking-wider uppercase bg-black text-[#f3e5ab] px-3 py-0.5 rounded-full font-mono shadow-sm">
-                  ⏰ 2-MIN KITCHEN/BAR REMINDER • {pendingOrdersReminder.orders.length} ORDER(S) NOT READY YET!
+                  ⏰ 5-MIN STAFF REMINDER
+                  {(pendingOrdersReminder.bookings?.length || 0) > 0 && ` • ${pendingOrdersReminder.bookings.length} PENDING BOOKING(S)`}
+                  {(pendingOrdersReminder.orders?.length || 0) > 0 && ` • ${pendingOrdersReminder.orders.length} ORDER(S) NOT READY`}
                 </span>
                 <span className="text-xs font-mono font-bold text-black/80">
                   (Alerted: {pendingOrdersReminder.alertTime})
                 </span>
               </div>
               <p className="text-xs sm:text-sm font-semibold text-black mt-1">
-                {pendingOrdersReminder.orders.slice(0, 3).map((ord) => (
+                {(pendingOrdersReminder.bookings || []).slice(0, 2).map((bk) => (
+                  <span key={bk.id} className="inline-block mr-3">
+                    🏨 <strong className="underline">{bk.id}</strong>: {bk.guestName} (Room #{bk.roomNumber || 'Unassigned'}) &bull;{' '}
+                    <span className="font-mono font-bold uppercase">{bk.status}</span>
+                  </span>
+                ))}
+                {(pendingOrdersReminder.bookings?.length || 0) > 2 && (
+                  <span className="font-bold mr-3">+ {pendingOrdersReminder.bookings.length - 2} more bookings</span>
+                )}
+                {(pendingOrdersReminder.orders || []).slice(0, 3).map((ord) => (
                   <span key={ord.id} className="inline-block mr-3">
-                    <strong className="underline">{ord.id}</strong>: {ord.guestName} ({ord.serviceLocation}) &bull;{' '}
+                    🍽️ <strong className="underline">{ord.id}</strong>: {ord.guestName} ({ord.serviceLocation}) &bull;{' '}
                     <span className="font-mono font-bold uppercase">{ord.orderStatus || 'Preparing'}</span>
                   </span>
                 ))}
-                {pendingOrdersReminder.orders.length > 3 && (
-                  <span className="font-bold">+ {pendingOrdersReminder.orders.length - 3} more</span>
+                {(pendingOrdersReminder.orders?.length || 0) > 3 && (
+                  <span className="font-bold">+ {pendingOrdersReminder.orders.length - 3} more orders</span>
                 )}
               </p>
             </div>
@@ -1899,14 +1930,27 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
               type="button"
               onClick={() => {
                 stopAllAlertSounds();
-                showToast('2-min reminder sound silenced.');
+                showToast('5-min reminder sound silenced.');
               }}
               className="px-3.5 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-black hover:text-white font-extrabold text-xs flex items-center gap-1 transition-all border border-black/30 cursor-pointer"
             >
               <VolumeX size={13} />
               <span>Silence (8s Ring)</span>
             </button>
-            {pendingOrdersReminder.orders.slice(0, 2).map((ord) => (
+            {(pendingOrdersReminder.bookings?.length || 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopAllAlertSounds();
+                  setIsCheckInModalOpen(true);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-black text-[#f3e5ab] hover:bg-black/90 font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer border border-[#d4af37]/60"
+              >
+                <Key size={13} className="text-[#d4af37]" />
+                <span>Verify Bookings ({pendingOrdersReminder.bookings.length})</span>
+              </button>
+            )}
+            {(pendingOrdersReminder.orders || []).slice(0, 2).map((ord) => (
               <button
                 key={ord.id}
                 type="button"
@@ -1920,17 +1964,19 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                 <span>Mark {ord.id} Ready</span>
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('dining_orders');
-                setDiningOrderFilter('all');
-              }}
-              className="px-3 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-black hover:text-white font-bold text-xs flex items-center gap-1 transition-all cursor-pointer border border-black/20"
-            >
-              <Utensils size={13} />
-              <span>Inspect All ({pendingOrdersReminder.orders.length})</span>
-            </button>
+            {(pendingOrdersReminder.orders?.length || 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('dining_orders');
+                  setDiningOrderFilter('all');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-black hover:text-white font-bold text-xs flex items-center gap-1 transition-all cursor-pointer border border-black/20"
+              >
+                <Utensils size={13} />
+                <span>Inspect Orders ({pendingOrdersReminder.orders.length})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1938,10 +1984,10 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                 setPendingOrdersReminder(null);
               }}
               className="px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/45 text-black hover:text-white font-extrabold text-xs flex items-center gap-1 transition-all cursor-pointer border border-black/20"
-              title="Snooze reminder for 2 minutes"
+              title="Snooze reminder for 5 minutes"
             >
               <X size={14} />
-              <span>Snooze (2 min)</span>
+              <span>Snooze (5 min)</span>
             </button>
           </div>
         </div>
@@ -3159,7 +3205,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                                 ? 'bg-amber-500 text-black ring-2 ring-amber-300'
                                 : 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 border border-amber-400/50'
                             }`}
-                            title="Mark order ready to stop the 2-minute reminder"
+                            title="Mark order ready to stop the 5-minute reminder"
                           >
                             <BellRing size={15} />
                             <span>✓ Mark Ready</span>
@@ -3623,7 +3669,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                                   <button
                                     onClick={() => handleMarkOrderReady(ord.id)}
                                     className="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500 text-amber-200 hover:text-black border border-amber-400/50 text-[10px] font-bold transition-all cursor-pointer"
-                                    title="Mark order ready and clear 2-minute alarm"
+                                    title="Mark order ready and clear 5-minute alarm"
                                   >
                                     Mark Ready
                                   </button>

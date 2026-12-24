@@ -149,6 +149,26 @@ export default function AdminPortal({ onNavigate }) {
     }, 3000);
   };
 
+  const handleConfirmCancellation = (bookingId) => {
+    const approver = currentUser?.name ? `${currentUser.name} (CEO)` : 'CEO Executive Management';
+    const notes = window.prompt("CEO Authorization Notes for Cancellation:", "Cancellation authorized by CEO. Room released back to inventory.");
+    if (notes === null) return;
+    portalStore.confirmReservationCancellation(bookingId, approver, notes, 'CEO');
+    refreshData();
+    setFeedbackMsg(`✓ Cancellation authorized for ${bookingId}. The room is now officially available.`);
+    setTimeout(() => setFeedbackMsg(''), 4000);
+  };
+
+  const handleRejectCancellation = (bookingId) => {
+    const approver = currentUser?.name ? `${currentUser.name} (CEO)` : 'CEO Executive Management';
+    const reason = window.prompt("Reason for Declining Cancellation (sent to Front Desk & Management):", "Guest booking remains confirmed.");
+    if (reason === null) return;
+    portalStore.rejectReservationCancellation(bookingId, approver, reason, 'CEO');
+    refreshData();
+    setFeedbackMsg(`Cancellation request for ${bookingId} declined. Reservation remains confirmed.`);
+    setTimeout(() => setFeedbackMsg(''), 4000);
+  };
+
   const handleConfirmEarlyTermination = (bookingId) => {
     const approver = currentUser?.name ? `${currentUser.name} (CEO)` : 'CEO Executive Management';
     const notes = window.prompt("Executive Notes for Early Room Termination Approval:", "Early termination confirmed by CEO. Room cleared and marked available for booking.");
@@ -275,6 +295,7 @@ export default function AdminPortal({ onNavigate }) {
     window.addEventListener('ash_bookings_updated', handleLiveSync);
     window.addEventListener('ash_cancellation_requested', handleLiveSync);
     window.addEventListener('ash_cancellation_confirmed', handleLiveSync);
+    window.addEventListener('ash_cancellation_rejected', handleLiveSync);
     window.addEventListener('ash_early_termination_requested', handleLiveSync);
     window.addEventListener('ash_early_termination_confirmed', handleLiveSync);
     window.addEventListener('ash_early_termination_rejected', handleLiveSync);
@@ -303,6 +324,7 @@ export default function AdminPortal({ onNavigate }) {
       window.removeEventListener('ash_bookings_updated', handleLiveSync);
       window.removeEventListener('ash_cancellation_requested', handleLiveSync);
       window.removeEventListener('ash_cancellation_confirmed', handleLiveSync);
+      window.removeEventListener('ash_cancellation_rejected', handleLiveSync);
       window.removeEventListener('ash_early_termination_requested', handleLiveSync);
       window.removeEventListener('ash_early_termination_confirmed', handleLiveSync);
       window.removeEventListener('ash_early_termination_rejected', handleLiveSync);
@@ -1204,32 +1226,92 @@ export default function AdminPortal({ onNavigate }) {
         {activeTab === 'overview' && (
           <div className="space-y-6">
 
-            {/* CEO Urgent Alert: Pending Reservation Cancellations Awaiting Chief Accountant Confirmation */}
+            {/* CEO Urgent Action: Pending Reservation Cancellations (CEO OR Management/Accountant Can Authorize or Decline) */}
             {pendingCancellations.length > 0 && (
-              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-rose-950 via-[#3a0c1b] to-[#1a040b] border-2 border-rose-500 shadow-xl flex items-center justify-between gap-4 flex-wrap animate-fadeIn">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-400 flex items-center justify-center text-rose-300 flex-shrink-0">
-                    <ShieldAlert size={22} className="stroke-[2.5]" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono font-black tracking-widest text-rose-300 uppercase bg-rose-500/30 px-2 py-0.5 rounded border border-rose-500/50">
-                        CEO NOTICE &bull; {pendingCancellations.length} PENDING CANCELLATION{pendingCancellations.length > 1 ? 'S' : ''}
-                      </span>
+              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-rose-950 via-[#3a0c1b] to-[#1a040b] border-2 border-rose-500 shadow-2xl space-y-4 animate-fadeIn">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-400 flex items-center justify-center text-rose-300 flex-shrink-0">
+                      <ShieldAlert size={22} className="stroke-[2.5]" />
                     </div>
-                    <h4 className="font-cinzel font-bold text-white text-sm sm:text-base mt-0.5">
-                      Front Desk Reservation Cancellation Under Review
-                    </h4>
-                    <p className="text-xs text-rose-200/90 mt-0.5">
-                      Reception submitted reservation cancellation. Chief Accountant must verify financial records &amp; confirm cancellation before room is released.
-                    </p>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono font-black tracking-widest text-rose-300 uppercase bg-rose-500/30 px-2 py-0.5 rounded border border-rose-500/50">
+                          CEO &amp; MANAGEMENT ACTION &bull; {pendingCancellations.length} PENDING CANCELLATION{pendingCancellations.length > 1 ? 'S' : ''}
+                        </span>
+                      </div>
+                      <h4 className="font-cinzel font-bold text-white text-sm sm:text-base mt-0.5">
+                        Reservation Cancellation Authorization Queue
+                      </h4>
+                      <p className="text-xs text-rose-200/90 mt-0.5">
+                        Staff submitted cancellation request(s) with reasons below. Either the <strong>CEO</strong> or <strong>Management (Accountant)</strong> can authorize release or decline the request.
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                   {pendingCancellations.map((pc) => (
-                    <span key={pc.id} className="px-2.5 py-1 rounded-lg bg-black/60 border border-rose-400/40 text-xs font-mono text-[#f3e5ab]">
-                      {pc.id} ({pc.guestName} &bull; Room #{pc.roomNumber || 'N/A'})
-                    </span>
+                    <div key={pc.id} className="p-4 rounded-xl bg-black/65 border border-rose-500/40 space-y-3">
+                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-sm text-[#f3e5ab]">{pc.id}</span>
+                          <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-[10px] font-mono font-bold text-rose-300">
+                            Room #{pc.roomNumber || 'Unassigned'}
+                          </span>
+                        </div>
+                        <span className="font-mono font-bold text-xs text-emerald-400">
+                          ₦{Number(pc.amount || 0).toLocaleString()} ({pc.paymentStatus || 'Paid'})
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="text-[10px] text-gray-400 uppercase block">Guest Name</span>
+                          <strong className="text-white text-sm">{pc.guestName}</strong>
+                          <span className="text-[10px] text-gray-400 font-mono block">{pc.phone || 'No phone'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-gray-400 uppercase block">Booked Suite</span>
+                          <strong className="text-[#d4af37] text-sm">{pc.roomName || 'Suite'}</strong>
+                          <span className="text-[10px] text-gray-300 block font-mono">
+                            {pc.checkIn || 'N/A'} &rarr; {pc.checkOut || 'N/A'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-xs">
+                        <span className="text-[10px] text-rose-300 font-bold uppercase block">
+                          Staff Cancellation Reason:
+                        </span>
+                        <p className="text-gray-200 text-[11px] mt-0.5 italic">
+                          "{pc.cancellationRequest?.reason || 'No reason provided'}"
+                        </p>
+                        <div className="text-[10px] text-gray-400 mt-1 flex items-center justify-between font-mono">
+                          <span>By: {pc.cancellationRequest?.requestedBy || 'Front Desk'}</span>
+                          <span>{pc.cancellationRequest?.requestedAt || ''}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmCancellation(pc.id)}
+                          className="flex-1 py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
+                        >
+                          <Check size={14} className="stroke-[2.5]" />
+                          <span>✓ Authorize &amp; Release Room</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRejectCancellation(pc.id)}
+                          className="py-2 px-3 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 hover:text-white font-bold text-xs flex items-center justify-center gap-1 transition-all cursor-pointer"
+                        >
+                          <X size={14} />
+                          <span>Decline</span>
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
               </div>

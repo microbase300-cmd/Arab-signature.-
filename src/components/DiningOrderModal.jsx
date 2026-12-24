@@ -261,7 +261,7 @@ export default function DiningOrderModal({
                     Present your unique <strong className="text-white font-mono uppercase">Order Code</strong> below to the Front Desk receptionists upon arrival or order pickup.
                   </p>
                   <div className="text-[11px] font-mono text-emerald-300 bg-emerald-950/70 py-1.5 px-3 rounded-lg border border-emerald-500/35">
-                    🔔 Front Desk Alert Active: The Front Desk is reminded every 2 minutes until your order is marked Ready!
+                    🔔 Front Desk Alert Active: The Front Desk is reminded every 5 minutes until your order is marked Ready!
                   </div>
                 </div>
               </div>
@@ -595,7 +595,7 @@ export default function DiningOrderModal({
                   <div className="p-2.5 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-emerald-200 text-[11px] flex items-start gap-2">
                     <ShieldCheck size={14} className="text-emerald-400 flex-shrink-0 mt-0.5" />
                     <span>
-                      All food and drink orders are paid immediately online via Paystack. Once confirmed, you receive your official <strong>Order Code</strong> to give to the Front Desk, and reception is alerted every 2 minutes until ready.
+                      All food and drink orders are paid immediately online via Paystack. Once confirmed, you receive your official <strong>Order Code</strong> to give to the Front Desk, and reception is alerted every 5 minutes until ready.
                     </span>
                   </div>
                 </div>
