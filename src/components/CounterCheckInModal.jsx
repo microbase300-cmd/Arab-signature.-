@@ -12,6 +12,50 @@ import {
 import { printFolioReceipt } from '../utils/printFolio';
 import { shareReceiptImageToWhatsApp } from '../utils/receiptImageGenerator';
 
+// Resolve a booking's exact room category type safely (supports legacy/cloud records)
+function resolveBookingRoomType(booking, roomsList = []) {
+  if (!booking) return '';
+  const validTypes = new Set(
+    (roomsList || []).map(r => String(r.type || '').trim().toLowerCase()).filter(Boolean)
+  );
+  // 1. Exact roomType field
+  const rawType = String(booking.roomType || '').trim().toLowerCase();
+  if (rawType && (validTypes.size === 0 || validTypes.has(rawType))) {
+    return rawType;
+  }
+  // 2. Infer from roomName
+  const rName = String(booking.roomName || '').trim().toLowerCase();
+  if (rName) {
+    if (rName.includes('super executive') || rName.includes('super-executive') || rName.includes('super exec')) return 'super-executive';
+    if (rName.includes('diplomatic') || rName.includes('apartment') || rName.includes('parlour') || rName.includes('penthouse')) return 'suites';
+    if (rName.includes('executive')) return 'executive';
+    if (rName.includes('superior')) return 'superior';
+    if (rName.includes('deluxe')) return 'deluxe';
+    if (rName.includes('standard')) return 'standard';
+  }
+  // 3. Infer from nightly rate paid
+  const nights = Math.max(1, Number(booking.nights) || 1);
+  const nightlyRate = Math.round((Number(booking.amount) || 0) / nights);
+  if (nightlyRate > 0 && Array.isArray(roomsList) && roomsList.length > 0) {
+    const rateMatch = roomsList.find(r => Math.round(Number(r.price) || 0) === nightlyRate);
+    if (rateMatch?.type) return String(rateMatch.type).trim().toLowerCase();
+  }
+  return '';
+}
+
+function isExtensionBooking(booking) {
+  if (!booking) return false;
+  const rName = String(booking.roomName || '').toLowerCase();
+  const rType = String(booking.roomType || '').toLowerCase();
+  return (
+    rName.includes('ext') ||
+    rName.includes('diplomatic') ||
+    rType === 'suites' ||
+    String(booking.id || '').toUpperCase().includes('EXT') ||
+    String(booking.roomNumber || '').startsWith('1')
+  );
+}
+
 export default function CounterCheckInModal({
   isOpen,
   onClose,
@@ -105,19 +149,37 @@ export default function CounterCheckInModal({
       setIdVerificationError('');
       setIsCheckInSuccess(found.status === 'Checked In');
 
-      // Auto-select or suggest an available room number
+      // Auto-select ONLY a room matching the guest's exact booked category / rate
+      const bookedType = resolveBookingRoomType(found, rooms);
+      const isExt = isExtensionBooking(found);
+      const targetBldg = isExt ? 'Extension Building' : 'Main Building';
+      const inTargetWing = (r) =>
+        r.building === targetBldg || (isExt ? String(r.roomNumber).startsWith('1') : String(r.roomNumber).startsWith('6'));
+      const matchesBookedCategory = (r) =>
+        !bookedType || String(r.type || '').trim().toLowerCase() === bookedType;
+
+      let chosenRoom = '';
       if (found.roomNumber && found.roomNumber !== 'Unassigned') {
-        setSelectedRoomNumber(found.roomNumber);
-      } else {
-        // Find first available room of matching type in the designated building
-        const isExt = found.roomName?.toLowerCase().includes('ext') || found.id?.includes('EXT');
-        const targetBldg = isExt ? 'Extension Building' : 'Main Building';
-        const available = rooms.find(r => 
-          r.status === 'available' && 
-          (r.building === targetBldg || (isExt ? String(r.roomNumber).startsWith('1') : String(r.roomNumber).startsWith('6')))
-        );
-        setSelectedRoomNumber(available ? available.roomNumber : (isExt ? '101' : '601'));
+        const assignedObj = rooms.find(r => String(r.roomNumber) === String(found.roomNumber));
+        if (!assignedObj || matchesBookedCategory(assignedObj)) {
+          chosenRoom = String(found.roomNumber);
+        }
       }
+
+      if (!chosenRoom) {
+        // Strictly prefer an available room of the EXACT matching category in the designated wing
+        const matchingAvailInWing = rooms.find(
+          r => r.status === 'available' && inTargetWing(r) && matchesBookedCategory(r)
+        );
+        const matchingAvailAnyWing = !matchingAvailInWing
+          ? rooms.find(r => r.status === 'available' && matchesBookedCategory(r))
+          : null;
+        const picked = matchingAvailInWing || matchingAvailAnyWing;
+        // Never silently auto-assign a different-priced room (e.g. ₦40,000 for a ₦30,000 booking)
+        chosenRoom = picked ? String(picked.roomNumber) : '';
+      }
+
+      setSelectedRoomNumber(chosenRoom);
     } catch (err) {
       setIsSearching(false);
       setSearchError('Error connecting to hotel reservation database. Please try again.');
@@ -138,8 +200,27 @@ export default function CounterCheckInModal({
     }
 
     if (!selectedRoomNumber) {
-      setSearchError('Please select a room number to allocate keycard.');
+      setSearchError('Please select a room number matching the guest\'s booked category to allocate keycard.');
       return;
+    }
+
+    // Strict Category / Rate Protection: Never accidentally assign a ₦40,000 room to a ₦30,000 booking
+    const bookedType = resolveBookingRoomType(searchedBooking, rooms);
+    const chosenRoomObj = rooms.find(r => String(r.roomNumber) === String(selectedRoomNumber));
+    const bookedNightlyRate = Math.round(
+      (Number(searchedBooking.amount) || 0) / Math.max(1, Number(searchedBooking.nights) || 1)
+    );
+    const chosenType = String(chosenRoomObj?.type || '').trim().toLowerCase();
+    const isCategoryMismatch = Boolean(bookedType && chosenRoomObj && chosenType !== bookedType);
+
+    if (isCategoryMismatch) {
+      const ok = window.confirm(
+        `⚠️ ROOM RATE MISMATCH!\n\n` +
+        `Guest booked: ${searchedBooking.roomName || bookedType} (₦${bookedNightlyRate.toLocaleString()}/night)\n` +
+        `Selected room: Room #${chosenRoomObj.roomNumber} - ${chosenRoomObj.name} (₦${Number(chosenRoomObj.price || 0).toLocaleString()}/night)\n\n` +
+        `Click OK ONLY if management approved assigning a different room category. Otherwise click Cancel and choose a matching room.`
+      );
+      if (!ok) return;
     }
 
     try {
@@ -157,16 +238,17 @@ export default function CounterCheckInModal({
   };
 
   // Available rooms for this booking's wing
-  const isBookingExtension = searchedBooking && (
-    searchedBooking.roomName?.toLowerCase().includes('ext') || 
-    searchedBooking.id?.includes('EXT') ||
-    String(searchedBooking.roomNumber || '').startsWith('1')
-  );
+  const isBookingExtension = isExtensionBooking(searchedBooking);
   const bookingWingName = isBookingExtension ? 'Extension Building (100 Wing)' : 'Main Building (600 Wing)';
   const isCrossDesk = deskBuilding !== 'all' && (
     (deskBuilding === 'Main Building' && isBookingExtension) ||
     (deskBuilding === 'Extension Building' && !isBookingExtension)
   );
+
+  const bookedRoomType = resolveBookingRoomType(searchedBooking, rooms);
+  const bookedNightlyRate = searchedBooking
+    ? Math.round((Number(searchedBooking.amount) || 0) / Math.max(1, Number(searchedBooking.nights) || 1))
+    : 0;
 
   const candidateRooms = rooms.filter(r => {
     if (isBookingExtension) {
@@ -174,6 +256,19 @@ export default function CounterCheckInModal({
     }
     return String(r.roomNumber).startsWith('6') || r.building === 'Main Building';
   });
+
+  const matchingRooms = bookedRoomType
+    ? candidateRooms.filter(r => String(r.type || '').trim().toLowerCase() === bookedRoomType)
+    : candidateRooms;
+  const otherRooms = bookedRoomType
+    ? candidateRooms.filter(r => String(r.type || '').trim().toLowerCase() !== bookedRoomType)
+    : [];
+  const selectedRoomObj = rooms.find(r => String(r.roomNumber) === String(selectedRoomNumber)) || null;
+  const hasSelectedRateMismatch = Boolean(
+    bookedRoomType &&
+    selectedRoomObj &&
+    String(selectedRoomObj.type || '').trim().toLowerCase() !== bookedRoomType
+  );
 
   return (
     <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn">
@@ -569,28 +664,74 @@ export default function CounterCheckInModal({
                     <select
                       value={selectedRoomNumber}
                       onChange={(e) => setSelectedRoomNumber(e.target.value)}
-                      className="w-full bg-black/70 border border-white/20 rounded-xl px-3 py-2.5 text-white font-mono text-xs focus:border-[#d4af37] focus:outline-none"
+                      className={`w-full bg-black/70 border rounded-xl px-3 py-2.5 text-white font-mono text-xs focus:outline-none ${
+                        hasSelectedRateMismatch
+                          ? 'border-rose-500 focus:border-rose-400'
+                          : 'border-white/20 focus:border-[#d4af37]'
+                      }`}
                     >
                       <option value="">-- Choose Keycard Suite --</option>
-                      {candidateRooms.map(r => (
-                        <option key={r.roomNumber} value={r.roomNumber}>
-                          Room #{r.roomNumber} - {r.name} ({r.status.toUpperCase()})
-                        </option>
-                      ))}
+                      {matchingRooms.length > 0 && (
+                        <optgroup label={`Matching: ${searchedBooking.roomName || bookedRoomType} (₦${bookedNightlyRate.toLocaleString()}/nt)`}>
+                          {matchingRooms.map(r => (
+                            <option key={r.roomNumber} value={r.roomNumber}>
+                              Room #{r.roomNumber} - {r.name} • ₦{Number(r.price || 0).toLocaleString()} ({r.status.toUpperCase()})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherRooms.length > 0 && (
+                        <optgroup label="Other Categories (Different Rate — Approval Required)">
+                          {otherRooms.map(r => (
+                            <option key={r.roomNumber} value={r.roomNumber}>
+                              Room #{r.roomNumber} - {r.name} • ₦{Number(r.price || 0).toLocaleString()} ({r.status.toUpperCase()})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
 
                   <div className="flex items-center text-xs text-gray-300 px-2">
                     {selectedRoomNumber ? (
-                      <span className="text-emerald-300 flex items-center gap-1 font-mono">
-                        <Check size={14} className="text-emerald-400" />
-                        Keycard RFID programmed for <strong>Room #{selectedRoomNumber}</strong>
-                      </span>
+                      hasSelectedRateMismatch ? (
+                        <span className="text-rose-300 flex items-center gap-1 font-mono text-[11px]">
+                          <AlertCircle size={14} className="text-rose-400 shrink-0" />
+                          <span>Rate mismatch! #{selectedRoomNumber} is ₦{Number(selectedRoomObj?.price || 0).toLocaleString()}/nt</span>
+                        </span>
+                      ) : (
+                        <span className="text-emerald-300 flex items-center gap-1 font-mono">
+                          <Check size={14} className="text-emerald-400" />
+                          Keycard RFID programmed for <strong>Room #{selectedRoomNumber}</strong>
+                        </span>
+                      )
                     ) : (
-                      <span className="text-amber-300 text-[11px]">Please select keycard suite number</span>
+                      <span className="text-amber-300 text-[11px]">
+                        {matchingRooms.some(r => r.status === 'available')
+                          ? 'Please select a matching room number'
+                          : `No vacant ${searchedBooking.roomName || 'matching'} room available`}
+                      </span>
                     )}
                   </div>
                 </div>
+
+                {hasSelectedRateMismatch && (
+                  <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-2">
+                    <AlertCircle size={15} className="text-rose-400 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Rate Mismatch Warning:</strong> Guest booked <strong>{searchedBooking.roomName}</strong> (₦{bookedNightlyRate.toLocaleString()}/nt), but Room #{selectedRoomObj.roomNumber} is <strong>{selectedRoomObj.name}</strong> (₦{Number(selectedRoomObj.price || 0).toLocaleString()}/nt). Please select a room from the <em>Matching</em> group instead.
+                    </span>
+                  </div>
+                )}
+
+                {!selectedRoomNumber && bookedRoomType && !matchingRooms.some(r => r.status === 'available') && (
+                  <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/50 text-amber-200 text-xs flex items-start gap-2">
+                    <AlertCircle size={15} className="text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      All <strong>{searchedBooking.roomName || bookedRoomType}</strong> rooms (₦{bookedNightlyRate.toLocaleString()}/nt) are currently unavailable. The system intentionally did <strong>not</strong> auto-assign a higher-priced room.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Primary Check-In Button or Expired Notice */}

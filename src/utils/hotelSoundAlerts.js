@@ -13,6 +13,9 @@ let keepAliveOsc = null;
 let activeSoundInterval = null;
 let activeSoundTimeout = null;
 let isAlertSoundActive = false;
+let alertSessionId = 0;
+const activeMasterGains = new Set();
+const activeOscillators = new Set();
 
 /**
  * Get or initialize shared AudioContext
@@ -99,6 +102,8 @@ function createMasterOutput(ctx, masterGainVal = 0.98) {
   compressor.connect(masterGain);
   masterGain.connect(ctx.destination);
 
+  activeMasterGains.add(masterGain);
+
   return compressor;
 }
 
@@ -120,6 +125,11 @@ function playHarmonicBell(ctx, dest, freq, delay, duration, gainLevel = 0.8) {
 
   osc1.connect(gain1);
   gain1.connect(dest);
+  activeOscillators.add(osc1);
+  osc1.onended = () => {
+    activeOscillators.delete(osc1);
+    try { osc1.disconnect(); gain1.disconnect(); } catch (e) {}
+  };
   osc1.start(t);
   osc1.stop(t + duration);
 
@@ -135,14 +145,21 @@ function playHarmonicBell(ctx, dest, freq, delay, duration, gainLevel = 0.8) {
 
   osc2.connect(gain2);
   gain2.connect(dest);
+  activeOscillators.add(osc2);
+  osc2.onended = () => {
+    activeOscillators.delete(osc2);
+    try { osc2.disconnect(); gain2.disconnect(); } catch (e) {}
+  };
   osc2.start(t);
   osc2.stop(t + duration);
 }
 
 /**
- * HARD STOP: Silences any currently playing continuous 8-second alert immediately
+ * HARD STOP: Silences any currently playing continuous 8-second alert immediately (0ms)
+ * Cancels scheduled intervals/timeouts AND disconnects all active Web Audio nodes.
  */
 export function stopAllAlertSounds() {
+  alertSessionId += 1;
   isAlertSoundActive = false;
   if (activeSoundInterval) {
     clearInterval(activeSoundInterval);
@@ -152,6 +169,30 @@ export function stopAllAlertSounds() {
     clearTimeout(activeSoundTimeout);
     activeSoundTimeout = null;
   }
+
+  // Immediately stop & disconnect every active/scheduled oscillator node
+  activeOscillators.forEach((osc) => {
+    try {
+      osc.stop();
+    } catch (e) {}
+    try {
+      osc.disconnect();
+    } catch (e) {}
+  });
+  activeOscillators.clear();
+
+  // Immediately zero & disconnect every master gain node for instant 0ms silence
+  activeMasterGains.forEach((gainNode) => {
+    try {
+      const ctx = gainNode.context;
+      if (ctx) {
+        gainNode.gain.cancelScheduledValues(ctx.currentTime);
+        gainNode.gain.setValueAtTime(0, ctx.currentTime);
+      }
+      gainNode.disconnect();
+    } catch (e) {}
+  });
+  activeMasterGains.clear();
 }
 
 export function stopWingIntercomRingtone() {
@@ -173,11 +214,12 @@ export function isAlertActive() {
 function playContinuousCadence(burstFn, intervalMs = 1500, durationMs = 8000) {
   try {
     stopAllAlertSounds();
+    const mySessionId = alertSessionId;
     isAlertSoundActive = true;
     const startTime = Date.now();
 
     const runBurst = () => {
-      if (!isAlertSoundActive) return;
+      if (!isAlertSoundActive || mySessionId !== alertSessionId) return;
       if (Date.now() - startTime >= durationMs) {
         stopAllAlertSounds();
         return;
@@ -187,10 +229,14 @@ function playContinuousCadence(burstFn, intervalMs = 1500, durationMs = 8000) {
 
       if (ctx.state === 'suspended') {
         ctx.resume().then(() => {
-          if (isAlertSoundActive) burstFn(ctx);
+          if (isAlertSoundActive && mySessionId === alertSessionId) {
+            burstFn(ctx);
+          }
         }).catch(() => {});
       } else {
-        burstFn(ctx);
+        if (isAlertSoundActive && mySessionId === alertSessionId) {
+          burstFn(ctx);
+        }
       }
     };
 
@@ -202,7 +248,9 @@ function playContinuousCadence(burstFn, intervalMs = 1500, durationMs = 8000) {
 
     // Hard stop at durationMs
     activeSoundTimeout = setTimeout(() => {
-      stopAllAlertSounds();
+      if (mySessionId === alertSessionId) {
+        stopAllAlertSounds();
+      }
     }, durationMs);
 
     return stopAllAlertSounds;

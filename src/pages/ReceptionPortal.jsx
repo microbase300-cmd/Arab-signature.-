@@ -55,19 +55,54 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
   const [incomingWingAlert, setIncomingWingAlert] = useState(null);
   const [wingRingtoneRemaining, setWingRingtoneRemaining] = useState(0);
   const wingCountdownIntervalRef = React.useRef(null);
+  const seenChatIdsRef = React.useRef(null);
+
+  const getSeenChatIds = () => {
+    if (!seenChatIdsRef.current) {
+      let initial = [];
+      try {
+        const stored = sessionStorage.getItem('ash_seen_wing_chat_ids');
+        if (stored) initial = JSON.parse(stored);
+      } catch (e) {}
+      seenChatIdsRef.current = new Set(Array.isArray(initial) ? initial : []);
+    }
+    return seenChatIdsRef.current;
+  };
+
+  const markChatIdSeen = (id) => {
+    if (!id) return;
+    const seen = getSeenChatIds();
+    seen.add(id);
+    try {
+      const trimmed = Array.from(seen).slice(-250);
+      sessionStorage.setItem('ash_seen_wing_chat_ids', JSON.stringify(trimmed));
+    } catch (e) {}
+  };
+
+  const clearWingCountdown = () => {
+    if (wingCountdownIntervalRef.current) {
+      clearInterval(wingCountdownIntervalRef.current);
+      wingCountdownIntervalRef.current = null;
+    }
+    setWingRingtoneRemaining(0);
+  };
+
+  const dismissWingAlert = (msgToDismiss = null) => {
+    const target = msgToDismiss || incomingWingAlert;
+    if (target?.id) {
+      markChatIdSeen(target.id);
+    }
+    stopAllAlertSounds();
+    clearWingCountdown();
+    setIncomingWingAlert(null);
+  };
 
   const activeTabRef = React.useRef(activeTab);
   useEffect(() => {
     activeTabRef.current = activeTab;
     if (activeTab === 'chat') {
       setUnreadChatCount(0);
-      stopWingIntercomRingtone();
-      setIncomingWingAlert(null);
-      setWingRingtoneRemaining(0);
-      if (wingCountdownIntervalRef.current) {
-        clearInterval(wingCountdownIntervalRef.current);
-        wingCountdownIntervalRef.current = null;
-      }
+      dismissWingAlert();
     }
   }, [activeTab]);
 
@@ -510,46 +545,64 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
       }
     });
     // 4. Live Chat Intercom Subscription & Real-Time Cloud Heartbeat
-    let lastSeenCount = portalStore.getChatMessages('reception').length;
-    let lastSeenId = (portalStore.getChatMessages('reception').slice(-1)[0]?.id) || '';
+    // Track ALL seen/dismissed message IDs in a Set so clock-skew or dismissals NEVER re-trigger beeping
+    const seenIds = getSeenChatIds();
+    const initialMsgs = portalStore.getChatMessages('reception');
+    initialMsgs.forEach(m => { if (m?.id) markChatIdSeen(m.id); });
 
     const handleChatSync = (detail) => {
       const currentMsgs = portalStore.getChatMessages('reception');
       setChatMessages(currentMsgs);
-      const latestMsg = detail?.newMessage || currentMsgs.slice(-1)[0];
 
-      if (latestMsg && latestMsg.id !== lastSeenId) {
-        lastSeenId = latestMsg.id;
-        lastSeenCount = currentMsgs.length;
+      const candidates = [];
+      if (detail?.newMessage?.id) candidates.push(detail.newMessage);
+      currentMsgs.forEach(m => { if (m?.id) candidates.push(m); });
 
-        const currentDesk = getDeskBuilding();
-        const isFromOtherDesk = (latestMsg.senderBuilding !== currentDesk || latestMsg.senderRole !== 'reception');
-        if (isFromOtherDesk) {
-          triggerWingAlert(latestMsg);
-          showToast(`Intercom [${latestMsg.senderBadge}]: "${latestMsg.text.substring(0, 35)}..."`);
-          if (activeTabRef.current !== 'chat') {
-            setUnreadChatCount(prev => prev + 1);
-          }
+      const unseen = candidates.filter(m => m?.id && !seenIds.has(m.id));
+      if (unseen.length === 0) return;
+
+      // Mark every unseen ID as seen immediately before ringing
+      const uniqueUnseen = [];
+      const batchSeen = new Set();
+      for (const m of unseen) {
+        if (!batchSeen.has(m.id)) {
+          batchSeen.add(m.id);
+          markChatIdSeen(m.id);
+          uniqueUnseen.push(m);
+        }
+      }
+
+      const currentDesk = getDeskBuilding();
+      const incomingFromOther = uniqueUnseen.filter(
+        m => m.senderBuilding !== currentDesk || m.senderRole !== 'reception'
+      );
+      if (incomingFromOther.length > 0) {
+        const newestIncoming = incomingFromOther.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).slice(-1)[0];
+        triggerWingAlert(newestIncoming);
+        showToast(`Intercom [${newestIncoming.senderBadge}]: "${newestIncoming.text.substring(0, 35)}..."`);
+        if (activeTabRef.current !== 'chat') {
+          setUnreadChatCount(prev => prev + incomingFromOther.length);
         }
       }
     };
 
     const unsubscribeChat = portalStore.subscribeChat(handleChatSync);
 
-    // Initial cloud sync on mount
+    // Initial cloud sync on mount (mark historical cloud messages as seen on first load)
     portalStore.syncChatFromCloud().then(() => {
-      handleChatSync();
+      const synced = portalStore.getChatMessages('reception');
+      setChatMessages(synced);
+      synced.forEach(m => { if (m?.id) markChatIdSeen(m.id); });
     });
 
-    // Real-Time Heartbeat: checks every 1500ms for incoming cross-device / cross-browser messages
+    // Real-Time Heartbeat: checks every 1500ms for genuinely unseen cross-device messages
     const chatHeartbeat = setInterval(async () => {
       await portalStore.syncChatFromCloud().catch(() => {});
       const currentMsgs = portalStore.getChatMessages('reception');
-      const latestMsg = currentMsgs.slice(-1)[0];
-      const latestId = latestMsg?.id || '';
+      const hasUnseen = currentMsgs.some(m => m?.id && !seenIds.has(m.id));
 
-      if (currentMsgs.length !== lastSeenCount || latestId !== lastSeenId) {
-        handleChatSync({ newMessage: latestMsg, allMessages: currentMsgs });
+      if (hasUnseen) {
+        handleChatSync({ allMessages: currentMsgs });
       }
     }, 1500);
 
@@ -846,6 +899,19 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
       setCheckInCodeError(`Reservation code "${code}" is assigned to Room #${booking.roomNumber}, not Room #${checkInTargetRoom.roomNumber}.`);
       setCheckInVerifiedBooking(null);
       return;
+    }
+
+    // Verify room category match so a lower-rate booking is never assigned a higher-rate room
+    if (checkInTargetRoom?.type && booking.roomType) {
+      const targetType = String(checkInTargetRoom.type).trim().toLowerCase();
+      const bookedType = String(booking.roomType).trim().toLowerCase();
+      if (targetType && bookedType && targetType !== bookedType) {
+        setCheckInCodeError(
+          `Category mismatch: Code "${code}" is for ${booking.roomName || booking.roomType}, not Room #${checkInTargetRoom.roomNumber} (${checkInTargetRoom.name || checkInTargetRoom.type} • ₦${Number(checkInTargetRoom.price || 0).toLocaleString()}).`
+        );
+        setCheckInVerifiedBooking(null);
+        return;
+      }
     }
 
     setCheckInVerifiedBooking(booking);
@@ -1621,13 +1687,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => {
-                stopWingIntercomRingtone();
-                setIncomingWingAlert(null);
-                setWingRingtoneRemaining(0);
-                if (wingCountdownIntervalRef.current) {
-                  clearInterval(wingCountdownIntervalRef.current);
-                  wingCountdownIntervalRef.current = null;
-                }
+                dismissWingAlert(incomingWingAlert);
                 setActiveTab('chat');
               }}
               className="px-4 py-2 rounded-xl bg-black text-[#f3e5ab] hover:bg-black/85 font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-lg cursor-pointer border border-[#d4af37]"
@@ -1637,12 +1697,9 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
             </button>
             <button
               onClick={() => {
-                stopWingIntercomRingtone();
-                setWingRingtoneRemaining(0);
-                if (wingCountdownIntervalRef.current) {
-                  clearInterval(wingCountdownIntervalRef.current);
-                  wingCountdownIntervalRef.current = null;
-                }
+                if (incomingWingAlert?.id) markChatIdSeen(incomingWingAlert.id);
+                stopAllAlertSounds();
+                clearWingCountdown();
                 showToast('Wing ringtone silenced.');
               }}
               className="px-3.5 py-2 rounded-xl bg-black/40 hover:bg-black/60 text-white font-bold text-xs flex items-center gap-1 transition-all border border-white/20 cursor-pointer"
@@ -1651,15 +1708,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
               <span>Silence Ringtone</span>
             </button>
             <button
-              onClick={() => {
-                stopWingIntercomRingtone();
-                setIncomingWingAlert(null);
-                setWingRingtoneRemaining(0);
-                if (wingCountdownIntervalRef.current) {
-                  clearInterval(wingCountdownIntervalRef.current);
-                  wingCountdownIntervalRef.current = null;
-                }
-              }}
+              onClick={() => dismissWingAlert(incomingWingAlert)}
               className="px-3 py-2 rounded-xl bg-black/30 hover:bg-black/60 text-white font-extrabold text-xs flex items-center gap-1 transition-all border border-white/10 cursor-pointer"
               title="Dismiss wing alert banner"
             >
@@ -1884,7 +1933,10 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
             </button>
             <button
               type="button"
-              onClick={() => setPendingOrdersReminder(null)}
+              onClick={() => {
+                stopAllAlertSounds();
+                setPendingOrdersReminder(null);
+              }}
               className="px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/45 text-black hover:text-white font-extrabold text-xs flex items-center gap-1 transition-all cursor-pointer border border-black/20"
               title="Snooze reminder for 2 minutes"
             >

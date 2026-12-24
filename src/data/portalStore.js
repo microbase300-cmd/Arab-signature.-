@@ -2573,12 +2573,19 @@ export const portalStore = {
     const bookings = this.getBookings();
     const rooms = this.getRooms();
 
-    // 1. Automatically assign an available room matching the roomType if not specified
+    // 1. Automatically assign an available room matching the EXACT roomType / rate if not specified
+    const normalizedType = String(bookingData.roomType || '').trim().toLowerCase();
     let assignedRoomNumber = bookingData.roomNumber;
     if (!assignedRoomNumber || assignedRoomNumber === "Unassigned") {
-      const availableMatch = rooms.find(
-        r => r.type === bookingData.roomType && r.status === 'available'
-      );
+      const availableMatch = rooms.find(r => {
+        if (r.status !== 'available') return false;
+        const rType = String(r.type || '').trim().toLowerCase();
+        if (normalizedType) return rType === normalizedType;
+        if (bookingData.roomName) {
+          return String(r.name || '').trim().toLowerCase() === String(bookingData.roomName).trim().toLowerCase();
+        }
+        return false;
+      });
       if (availableMatch) {
         assignedRoomNumber = availableMatch.roomNumber;
       }
