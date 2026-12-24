@@ -5406,10 +5406,17 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                   type="button"
                   onClick={handleSubmitCancellationRequest}
                   disabled={isSubmittingCancel}
-                  className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-700 to-rose-600 hover:from-rose-600 hover:to-rose-500 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg transition-all cursor-pointer disabled:opacity-50"
+                  className="rounded-xl text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-lg transition-all cursor-pointer disabled:opacity-50 hover:brightness-110 active:scale-[0.99]"
+                  style={{
+                    background: 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)',
+                    color: '#ffffff',
+                    border: '2px solid #fda4af',
+                    padding: '12px 16px',
+                    boxShadow: '0 6px 22px rgba(225, 29, 72, 0.45)'
+                  }}
                 >
-                  <Send size={13} />
-                  <span>{isSubmittingCancel ? 'Dispatching...' : 'Submit to CEO & Accountant'}</span>
+                  <Send size={14} className="shrink-0" />
+                  <span>{isSubmittingCancel ? 'Sending...' : 'Send to CEO & Accountant'}</span>
                 </button>
               </div>
 
@@ -5651,7 +5658,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
             </div>
 
             {/* Action Buttons */}
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/10">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-3 border-t border-white/10">
               <button
                 type="button"
                 onClick={() => {
@@ -5659,7 +5666,8 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                   setEarlyTerminationTarget(null);
                   setEarlyTerminationReasonInput('');
                 }}
-                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-gray-300 font-semibold text-xs transition-colors cursor-pointer"
+                className="rounded-xl bg-white/10 hover:bg-white/20 text-gray-200 hover:text-white border border-white/20 font-semibold text-xs transition-colors cursor-pointer"
+                style={{ padding: '12px 18px' }}
               >
                 Keep Room In-House
               </button>
@@ -5667,10 +5675,19 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                 type="button"
                 onClick={handleSubmitEarlyTerminationRequest}
                 disabled={isSubmittingEarlyTermination}
-                className="px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider bg-gradient-to-r from-amber-500 to-amber-600 text-black shadow-lg hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="rounded-xl font-black text-xs uppercase tracking-wider shadow-lg hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                style={{
+                  background: 'linear-gradient(135deg, #ffe58f 0%, #f59e0b 55%, #d97706 100%)',
+                  color: '#000000',
+                  border: '2px solid #fef3c7',
+                  padding: '12px 22px',
+                  boxShadow: '0 6px 24px rgba(245, 158, 11, 0.5)'
+                }}
               >
-                <Clock size={14} />
-                <span>{isSubmittingEarlyTermination ? 'Dispatching...' : 'Request CEO & Accountant Confirmation'}</span>
+                <Send size={15} className="text-black shrink-0" />
+                <span className="text-black font-black">
+                  {isSubmittingEarlyTermination ? 'Sending...' : 'Send for CEO & Accountant Approval'}
+                </span>
               </button>
             </div>
           </div>
