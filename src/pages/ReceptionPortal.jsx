@@ -169,6 +169,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
   const [isCompressingProof, setIsCompressingProof] = useState(false);
   const [incomingDiningAlert, setIncomingDiningAlert] = useState(null);
   const [pendingOrdersReminder, setPendingOrdersReminder] = useState(null);
+  const [pendingBookingsReminder, setPendingBookingsReminder] = useState(null);
   const [inspectedDiningOrder, setInspectedDiningOrder] = useState(null);
   const [feedbackMsg, setFeedbackMsg] = useState('');
 
@@ -630,28 +631,33 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
         ? []
         : allOrders.filter((o) => isDeskDiningOrder(o) && isUnreadyDiningOrder(o));
 
-      // Pending room bookings awaiting check-in for this desk
+      // Pending room bookings awaiting check-in for this desk (SILENT reminder — NO sound on reminder!)
       const allBookings = portalStore.getBookings();
       const pendingBookings = allBookings.filter((b) => isDeskBooking(b) && isPendingArrivalBooking(b));
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-      if (pendingOrders.length > 0 || pendingBookings.length > 0) {
+      // 1. Booking 5-Min Reminder — VISUAL ONLY (NO SOUND! Sound plays ONLY when customer just booked)
+      if (pendingBookings.length > 0) {
+        setPendingBookingsReminder({
+          bookings: pendingBookings,
+          alertTime: nowTime,
+          timestamp: Date.now()
+        });
+      } else {
+        setPendingBookingsReminder(null);
+      }
+
+      // 2. Order 5-Min Reminder — PLAYS LOUD ORDER ALERT SOUND until marked Ready
+      if (pendingOrders.length > 0) {
         if (!isMutedRef.current) {
-          if (pendingOrders.length > 0) {
-            playLoudDiningOrderAlert();
-          } else {
-            playLoudReservationAlert();
-          }
+          playLoudDiningOrderAlert();
         }
         setPendingOrdersReminder({
           orders: pendingOrders,
-          bookings: pendingBookings,
-          alertTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          alertTime: nowTime,
           timestamp: Date.now()
         });
-        const parts = [];
-        if (pendingBookings.length > 0) parts.push(`${pendingBookings.length} booking(s) awaiting check-in`);
-        if (pendingOrders.length > 0) parts.push(`${pendingOrders.length} order(s) waiting for kitchen/bar`);
-        showToast(`⏰ 5-MIN REMINDER: ${parts.join(' • ')}`);
+        showToast(`⏰ 5-MIN ORDER REMINDER: ${pendingOrders.length} order(s) waiting for kitchen/bar! Mark Ready when prepared.`);
       } else {
         setPendingOrdersReminder(null);
       }
@@ -769,14 +775,11 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
     } else if (freshOrder) {
       setVerifiedOrder(freshOrder);
     }
-    // Remove from pending 5-minute reminder if status is ready or completed
+    // Remove from pending 5-minute order reminder if status is ready or completed
     setPendingOrdersReminder((prev) => {
       if (!prev) return null;
       const remainingOrders = (prev.orders || []).filter((o) => o.id !== orderId);
-      const remainingBookings = prev.bookings || [];
-      return (remainingOrders.length > 0 || remainingBookings.length > 0)
-        ? { ...prev, orders: remainingOrders, bookings: remainingBookings }
-        : null;
+      return remainingOrders.length > 0 ? { ...prev, orders: remainingOrders } : null;
     });
     if (incomingDiningAlert?.id === orderId) {
       setIncomingDiningAlert(null);
@@ -1884,8 +1887,68 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
         </div>
       )}
 
-      {/* 5-Minute Recurring Front Desk Reminder Banner for Pending Bookings & Unready Dining Orders */}
-      {pendingOrdersReminder && ((pendingOrdersReminder.orders?.length || 0) > 0 || (pendingOrdersReminder.bookings?.length || 0) > 0) && (
+      {/* Separate 5-Minute SILENT Booking Reminder Banner (Sound plays ONLY when customer just booked) */}
+      {pendingBookingsReminder && (pendingBookingsReminder.bookings?.length || 0) > 0 && (
+        <div className="bg-gradient-to-r from-sky-900 via-indigo-900 to-sky-950 text-white px-4 sm:px-8 py-3 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-sky-400/60">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-full bg-sky-500/20 border border-sky-400/60 text-sky-300 flex items-center justify-center flex-shrink-0">
+              <BedDouble size={18} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-extrabold text-[11px] tracking-wider uppercase bg-sky-500/25 text-sky-200 px-2.5 py-0.5 rounded-full font-mono border border-sky-400/40">
+                  🏨 BOOKING REMINDER (SILENT) &bull; {pendingBookingsReminder.bookings.length} AWAITING CHECK-IN
+                </span>
+                <span className="text-[11px] font-mono text-sky-200/80">
+                  (Checked: {pendingBookingsReminder.alertTime})
+                </span>
+              </div>
+              <p className="text-xs text-sky-100 mt-1">
+                {pendingBookingsReminder.bookings.slice(0, 3).map((bk) => (
+                  <span key={bk.id} className="inline-block mr-3">
+                    <strong className="underline text-[#f3e5ab]">{bk.id}</strong>: {bk.guestName} (Room #{bk.roomNumber || 'Unassigned'}) &bull;{' '}
+                    <span className="font-mono font-bold uppercase text-sky-300">{bk.status}</span>
+                  </span>
+                ))}
+                {pendingBookingsReminder.bookings.length > 3 && (
+                  <span className="font-bold">+ {pendingBookingsReminder.bookings.length - 3} more</span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('booking_alerts')}
+              className="px-3.5 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-100 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+            >
+              <Bell size={13} />
+              <span>Booking Alerts Tab</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsCheckInModalOpen(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-black text-[#f3e5ab] hover:bg-black/85 font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer border border-[#d4af37]/60"
+            >
+              <Key size={13} className="text-[#d4af37]" />
+              <span>Verify Booking Code</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingBookingsReminder(null)}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1 transition-all cursor-pointer border border-white/15"
+              title="Dismiss booking reminder for 5 minutes"
+            >
+              <X size={14} />
+              <span>Dismiss</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Separate 5-Minute SOUNDING Order Reminder Banner (Plays Sound Every 5 Min Until Ready) */}
+      {pendingOrdersReminder && (pendingOrdersReminder.orders?.length || 0) > 0 && (
         <div className="bg-gradient-to-r from-amber-500 via-rose-500 to-[#d4af37] text-black px-4 sm:px-8 py-3.5 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-black/40 animate-pulse">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-black text-amber-300 flex items-center justify-center flex-shrink-0 shadow-lg">
@@ -1894,31 +1957,20 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-extrabold text-xs tracking-wider uppercase bg-black text-[#f3e5ab] px-3 py-0.5 rounded-full font-mono shadow-sm">
-                  ⏰ 5-MIN STAFF REMINDER
-                  {(pendingOrdersReminder.bookings?.length || 0) > 0 && ` • ${pendingOrdersReminder.bookings.length} PENDING BOOKING(S)`}
-                  {(pendingOrdersReminder.orders?.length || 0) > 0 && ` • ${pendingOrdersReminder.orders.length} ORDER(S) NOT READY`}
+                  🍽️ 5-MIN ORDER REMINDER &bull; {pendingOrdersReminder.orders.length} ORDER(S) NOT READY
                 </span>
                 <span className="text-xs font-mono font-bold text-black/80">
                   (Alerted: {pendingOrdersReminder.alertTime})
                 </span>
               </div>
               <p className="text-xs sm:text-sm font-semibold text-black mt-1">
-                {(pendingOrdersReminder.bookings || []).slice(0, 2).map((bk) => (
-                  <span key={bk.id} className="inline-block mr-3">
-                    🏨 <strong className="underline">{bk.id}</strong>: {bk.guestName} (Room #{bk.roomNumber || 'Unassigned'}) &bull;{' '}
-                    <span className="font-mono font-bold uppercase">{bk.status}</span>
-                  </span>
-                ))}
-                {(pendingOrdersReminder.bookings?.length || 0) > 2 && (
-                  <span className="font-bold mr-3">+ {pendingOrdersReminder.bookings.length - 2} more bookings</span>
-                )}
-                {(pendingOrdersReminder.orders || []).slice(0, 3).map((ord) => (
+                {pendingOrdersReminder.orders.slice(0, 3).map((ord) => (
                   <span key={ord.id} className="inline-block mr-3">
-                    🍽️ <strong className="underline">{ord.id}</strong>: {ord.guestName} ({ord.serviceLocation}) &bull;{' '}
+                    <strong className="underline">{ord.id}</strong>: {ord.guestName} ({ord.serviceLocation}) &bull;{' '}
                     <span className="font-mono font-bold uppercase">{ord.orderStatus || 'Preparing'}</span>
                   </span>
                 ))}
-                {(pendingOrdersReminder.orders?.length || 0) > 3 && (
+                {pendingOrdersReminder.orders.length > 3 && (
                   <span className="font-bold">+ {pendingOrdersReminder.orders.length - 3} more orders</span>
                 )}
               </p>
@@ -1930,27 +1982,14 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
               type="button"
               onClick={() => {
                 stopAllAlertSounds();
-                showToast('5-min reminder sound silenced.');
+                showToast('5-min order reminder sound silenced.');
               }}
               className="px-3.5 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-black hover:text-white font-extrabold text-xs flex items-center gap-1 transition-all border border-black/30 cursor-pointer"
             >
               <VolumeX size={13} />
               <span>Silence (8s Ring)</span>
             </button>
-            {(pendingOrdersReminder.bookings?.length || 0) > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  stopAllAlertSounds();
-                  setIsCheckInModalOpen(true);
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-black text-[#f3e5ab] hover:bg-black/90 font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer border border-[#d4af37]/60"
-              >
-                <Key size={13} className="text-[#d4af37]" />
-                <span>Verify Bookings ({pendingOrdersReminder.bookings.length})</span>
-              </button>
-            )}
-            {(pendingOrdersReminder.orders || []).slice(0, 2).map((ord) => (
+            {pendingOrdersReminder.orders.slice(0, 2).map((ord) => (
               <button
                 key={ord.id}
                 type="button"
@@ -1964,19 +2003,17 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                 <span>Mark {ord.id} Ready</span>
               </button>
             ))}
-            {(pendingOrdersReminder.orders?.length || 0) > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('dining_orders');
-                  setDiningOrderFilter('all');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-black hover:text-white font-bold text-xs flex items-center gap-1 transition-all cursor-pointer border border-black/20"
-              >
-                <Utensils size={13} />
-                <span>Inspect Orders ({pendingOrdersReminder.orders.length})</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                stopAllAlertSounds();
+                setActiveTab('order_alerts');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-black hover:text-white font-bold text-xs flex items-center gap-1 transition-all cursor-pointer border border-black/20"
+            >
+              <Utensils size={13} />
+              <span>Order Alerts Tab ({pendingOrdersReminder.orders.length})</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -1984,7 +2021,7 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
                 setPendingOrdersReminder(null);
               }}
               className="px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/45 text-black hover:text-white font-extrabold text-xs flex items-center gap-1 transition-all cursor-pointer border border-black/20"
-              title="Snooze reminder for 5 minutes"
+              title="Snooze order reminder for 5 minutes"
             >
               <X size={14} />
               <span>Snooze (5 min)</span>
@@ -2100,6 +2137,48 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
               {diningOrders.filter(isDeskDiningOrder).filter(o => o.paymentStatus !== 'Paid' && o.orderStatus !== 'Cancelled').length > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[9px] font-mono font-extrabold">
                   {diningOrders.filter(isDeskDiningOrder).filter(o => o.paymentStatus !== 'Paid' && o.orderStatus !== 'Cancelled').length} DUE
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('booking_alerts')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                activeTab === 'booking_alerts'
+                  ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-md'
+                  : 'text-sky-300 hover:text-white'
+              }`}
+            >
+              <Bell size={14} />
+              <span>Booking Alerts</span>
+              {bookings.filter((b) => isDeskBooking(b) && ['Confirmed', 'Reservation Hold'].includes(b.status)).length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-sky-500 text-black text-[9px] font-mono font-extrabold">
+                  {bookings.filter((b) => isDeskBooking(b) && ['Confirmed', 'Reservation Hold'].includes(b.status)).length}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('order_alerts')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                activeTab === 'order_alerts'
+                  ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-black shadow-md'
+                  : 'text-amber-300 hover:text-white'
+              }`}
+            >
+              <BellRing size={14} />
+              <span>Order Alerts</span>
+              {getDeskBuilding() !== 'Extension Building' && diningOrders.filter((o) => {
+                if (!isDeskDiningOrder(o)) return false;
+                const s = String(o.orderStatus || '').toLowerCase();
+                return !s.includes('ready') && !s.includes('picked up') && !s.includes('delivered') && !s.includes('cancel');
+              }).length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[9px] font-mono font-extrabold animate-pulse">
+                  {diningOrders.filter((o) => {
+                    if (!isDeskDiningOrder(o)) return false;
+                    const s = String(o.orderStatus || '').toLowerCase();
+                    return !s.includes('ready') && !s.includes('picked up') && !s.includes('delivered') && !s.includes('cancel');
+                  }).length}
                 </span>
               )}
             </button>
@@ -3732,6 +3811,208 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
         )}
 
         {/* ======================================================== */}
+        {/* 5.5 TAB CONTENT: DEDICATED BOOKING NOTIFICATIONS TAB (SOUND ONLY ON NEW BOOKING) */}
+        {activeTab === 'booking_alerts' && (() => {
+          const pendingDeskBookings = bookings.filter(
+            (b) => isDeskBooking(b) && ['Confirmed', 'Reservation Hold'].includes(b.status)
+          );
+          return (
+            <div className="space-y-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-sky-950 via-indigo-950 to-[#14020a] border border-sky-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-300 flex items-center justify-center shrink-0">
+                    <BedDouble size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-cinzel font-bold text-base sm:text-lg text-white">
+                      Room Booking Notifications
+                    </h3>
+                    <p className="text-xs text-sky-200/85 mt-0.5">
+                      Sound plays <strong>only once when a customer just booked a room</strong>. 5-minute reminders for pending arrivals are <strong>silent</strong>.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsCheckInModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#d4af37] to-[#f3e5ab] text-black font-extrabold text-xs flex items-center gap-1.5 shadow-md cursor-pointer self-start sm:self-auto"
+                >
+                  <Key size={14} />
+                  <span>Verify Code &amp; Check In</span>
+                </button>
+              </div>
+
+              {pendingDeskBookings.length === 0 ? (
+                <div className="p-10 rounded-2xl bg-[#16030c] border border-white/10 text-center space-y-2">
+                  <CheckCircle2 size={32} className="mx-auto text-emerald-400 opacity-80" />
+                  <p className="text-sm font-semibold text-white">No Pending Room Booking Alerts</p>
+                  <p className="text-xs text-gray-400">All incoming reservations for your desk have been checked in or completed.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {pendingDeskBookings.map((bk) => (
+                    <div key={bk.id} className="p-4 rounded-2xl bg-[#16030c] border border-sky-500/40 space-y-3 shadow-lg">
+                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                        <span className="font-mono font-bold text-sm text-[#f3e5ab]">{bk.id}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-mono font-bold uppercase">
+                          {bk.status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="text-[10px] text-gray-400 uppercase block">Guest</span>
+                          <strong className="text-white">{bk.guestName}</strong>
+                          <span className="text-[11px] text-gray-400 font-mono block">{bk.phone}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-gray-400 uppercase block">Suite</span>
+                          <strong className="text-[#d4af37]">Room #{bk.roomNumber || 'Unassigned'}</strong>
+                          <span className="text-[11px] text-gray-300 block">{bk.roomName}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-xs font-mono text-gray-300 bg-black/40 px-3 py-2 rounded-xl border border-white/10">
+                        <span>{bk.checkIn} → {bk.checkOut}</span>
+                        <strong className="text-emerald-400">₦{Number(bk.amount || 0).toLocaleString()}</strong>
+                      </div>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCheckInInitialCode(bk.id);
+                            setIsCheckInModalOpen(true);
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Key size={13} />
+                          <span>Verify &amp; Check In</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReceiptBooking(bk)}
+                          className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-gray-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye size={13} />
+                          <span>View</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* 5.6 TAB CONTENT: DEDICATED ORDER NOTIFICATIONS TAB (SOUND EVERY 5 MIN UNTIL READY) */}
+        {activeTab === 'order_alerts' && (() => {
+          const pendingDeskOrders = getDeskBuilding() === 'Extension Building'
+            ? []
+            : diningOrders.filter((o) => {
+                if (!isDeskDiningOrder(o)) return false;
+                const s = String(o.orderStatus || '').toLowerCase();
+                return !s.includes('ready') && !s.includes('picked up') && !s.includes('delivered') && !s.includes('cancel');
+              });
+          return (
+            <div className="space-y-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#2c1205] via-[#3a0d19] to-[#14020a] border border-amber-500/45 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 flex items-center justify-center shrink-0">
+                    <BellRing size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-cinzel font-bold text-base sm:text-lg text-white">
+                      Food &amp; Drink Order Notifications
+                    </h3>
+                    <p className="text-xs text-amber-200/85 mt-0.5">
+                      Sound alerts play on new orders and <strong>repeat every 5 minutes</strong> until each order is marked <strong>Ready</strong>.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAllAlertSounds();
+                    showToast('Order notification sound silenced.');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                >
+                  <VolumeX size={14} />
+                  <span>Silence Sound</span>
+                </button>
+              </div>
+
+              {getDeskBuilding() === 'Extension Building' ? (
+                <div className="p-8 rounded-2xl bg-[#16030c] border border-amber-500/30 text-center space-y-2">
+                  <AlertCircle size={28} className="mx-auto text-amber-400" />
+                  <p className="text-sm font-semibold text-white">Main Building Kitchen Fulfillment Only</p>
+                  <p className="text-xs text-gray-400">Food &amp; drink order notification alarms are managed at the Main Building Front Desk.</p>
+                </div>
+              ) : pendingDeskOrders.length === 0 ? (
+                <div className="p-10 rounded-2xl bg-[#16030c] border border-white/10 text-center space-y-2">
+                  <CheckCircle2 size={32} className="mx-auto text-emerald-400 opacity-80" />
+                  <p className="text-sm font-semibold text-white">No Pending Food or Drink Order Alerts</p>
+                  <p className="text-xs text-gray-400">Every kitchen and bar order has been marked Ready or Delivered.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {pendingDeskOrders.map((ord) => (
+                    <div key={ord.id} className="p-4 rounded-2xl bg-[#16030c] border border-amber-500/45 space-y-3 shadow-lg">
+                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                        <span className="font-mono font-bold text-sm text-[#f3e5ab]">{ord.id}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-mono font-bold uppercase">
+                          {ord.orderStatus || 'Preparing'}
+                        </span>
+                      </div>
+                      <div className="text-xs space-y-1">
+                        <div className="flex items-center justify-between">
+                          <strong className="text-white text-sm">{ord.guestName}</strong>
+                          <strong className="text-emerald-400 font-mono">₦{Number(ord.amount || 0).toLocaleString()}</strong>
+                        </div>
+                        <div className="text-amber-300 font-medium">{ord.serviceLocation}</div>
+                        <div className="text-gray-300 bg-black/40 p-2 rounded-lg border border-white/10">
+                          {(ord.items || []).map((it) => `${it.qty}x ${it.name}`).join(' • ')}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopAllAlertSounds();
+                            handleMarkOrderReady(ord.id);
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle2 size={14} />
+                          <span>✓ Mark Ready</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopAllAlertSounds();
+                            handleQuickConfirmOrder(ord.id, 'Delivered');
+                          }}
+                          className="py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                        >
+                          <Check size={14} />
+                          <span>Delivered</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInspectedDiningOrder(ord)}
+                          className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-gray-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye size={13} />
+                          <span>View</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* 6. TAB CONTENT: FRONT DESK WING INTERCOM CHAT */}
         {/* ======================================================== */}
         {activeTab === 'chat' && (
