@@ -152,6 +152,9 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
   const [gatewayStatus, setGatewayStatus] = useState(getPaystackMode());
   const [vatAgreed, setVatAgreed] = useState(false);
   const [vatError, setVatError] = useState(false);
+  const [inventoryRooms, setInventoryRooms] = useState(() => portalStore.getRooms());
+  const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState('');
   const vatBoxRef = useRef(null);
 
   useEffect(() => {
@@ -161,21 +164,48 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
   }, [preselectedRoomId, isOpen]);
 
   useEffect(() => {
-    if (isOpen) {
-      const activeKey = getPaystackPublicKey();
-      setKeyInput(activeKey);
-      setGatewayStatus(getPaystackMode());
-      setPaymentError('');
-      setFormError('');
-      setVatAgreed(false);
-      setVatError(false);
-    }
+    if (!isOpen) return;
+    const activeKey = getPaystackPublicKey();
+    setKeyInput(activeKey);
+    setGatewayStatus(getPaystackMode());
+    setPaymentError('');
+    setFormError('');
+    setAvailabilityError('');
+    setVatAgreed(false);
+    setVatError(false);
+
+    // Immediately load current room inventory & refresh live availability from cloud (0 Vercel calls)
+    setInventoryRooms(portalStore.getRooms());
+    setIsCheckingAvailability(true);
+    let cancelled = false;
+    portalStore.syncRoomsFromCloud()
+      .then((freshRooms) => {
+        if (!cancelled && Array.isArray(freshRooms)) {
+          setInventoryRooms(freshRooms);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsCheckingAvailability(false);
+      });
+
+    const unsubscribeRooms = portalStore.subscribeRooms((updatedRooms) => {
+      if (!cancelled && Array.isArray(updatedRooms)) {
+        setInventoryRooms(updatedRooms);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribeRooms();
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
 
   const rooms = portalStore.getRoomRates();
   const selectedRoom = rooms.find(r => r.id === roomId) || rooms[0];
+  const selectedAvailability = portalStore.getRoomCategoryAvailability(selectedRoom.id, inventoryRooms);
 
   // Calculate stay duration (days/nights) & effective promo rate
   const nights = durationDays;
@@ -184,6 +214,33 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
     : selectedRoom.price;
   const totalAmount = effectiveNightlyRate * durationDays;
   const paymentBreakdown = calculatePaystackPassThrough(totalAmount);
+
+  const getUnavailablePriceMessage = (roomObj = selectedRoom) => {
+    const rate = (roomObj.isPromoActive && roomObj.promoPrice > 0) ? roomObj.promoPrice : roomObj.price;
+    return `No room at ₦${Number(rate).toLocaleString()}/night (${roomObj.name}) is currently available. Please select another available room price.`;
+  };
+
+  // Step 1 -> Step 2: Check live availability before letting user proceed
+  const handleContinueToGuestInfo = async () => {
+    setAvailabilityError('');
+    setIsCheckingAvailability(true);
+    let freshRooms = inventoryRooms;
+    try {
+      const synced = await portalStore.syncRoomsFromCloud();
+      if (Array.isArray(synced)) {
+        freshRooms = synced;
+        setInventoryRooms(synced);
+      }
+    } catch {}
+    setIsCheckingAvailability(false);
+
+    const check = portalStore.getRoomCategoryAvailability(selectedRoom.id, freshRooms);
+    if (!check.isAvailable) {
+      setAvailabilityError(getUnavailablePriceMessage(selectedRoom));
+      return;
+    }
+    setStep(2);
+  };
 
   // Handle saving new Paystack Public Key
   const handleSaveKey = () => {
@@ -233,6 +290,14 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
     }
     if (!nextOfKinPhone.trim() || nextOfKinPhone.trim().length < 7) {
       setFormError('Please enter your Next of Kin Phone Number.');
+      return;
+    }
+
+    const latestCheck = portalStore.getRoomCategoryAvailability(selectedRoom.id, inventoryRooms);
+    if (!latestCheck.isAvailable) {
+      const msg = getUnavailablePriceMessage(selectedRoom);
+      setFormError(msg);
+      setAvailabilityError(msg);
       return;
     }
 
@@ -314,8 +379,8 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
     setStep(4);
   };
 
-  // Main Paystack Payment Trigger
-  const handlePaystackPayment = () => {
+  // Main Paystack Payment Trigger (re-checks live cloud availability BEFORE charging)
+  const handlePaystackPayment = async () => {
     setPaymentError('');
     if (!vatAgreed) {
       setVatError(true);
@@ -334,6 +399,25 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
     }
 
     setIsProcessing(true);
+
+    // Final live availability check before launching Paystack so guests never pay for a sold-out price tier
+    let freshRooms = portalStore.getRooms();
+    try {
+      const synced = await portalStore.syncRoomsFromCloud();
+      if (Array.isArray(synced)) {
+        freshRooms = synced;
+        setInventoryRooms(synced);
+      }
+    } catch {}
+
+    const liveCheck = portalStore.getRoomCategoryAvailability(selectedRoom.id, freshRooms);
+    if (!liveCheck.isAvailable) {
+      setIsProcessing(false);
+      const msg = `${getUnavailablePriceMessage(selectedRoom)} Your card was not charged.`;
+      setAvailabilityError(msg);
+      setPaymentError(msg);
+      return;
+    }
 
     payWithPaystack({
       email: guestEmail.trim(),
@@ -363,6 +447,13 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
 
   // Instant Simulation for testing without a Paystack account
   const handleSimulatedDemo = () => {
+    const check = portalStore.getRoomCategoryAvailability(selectedRoom.id, inventoryRooms);
+    if (!check.isAvailable) {
+      const msg = getUnavailablePriceMessage(selectedRoom);
+      setAvailabilityError(msg);
+      setPaymentError(msg);
+      return;
+    }
     setIsProcessing(true);
     setPaymentError('');
     setTimeout(() => {
@@ -686,31 +777,68 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
                   Select Room / Suite
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {rooms.map((room) => (
-                    <button
-                      key={room.id}
-                      type="button"
-                      onClick={() => setRoomId(room.id)}
-                      className={`p-2.5 rounded-xl text-left border transition-all ${
-                        roomId === room.id
-                          ? 'border-[#d4af37] bg-[#5c0725]/50 text-white shadow-md ring-1 ring-[#d4af37]'
-                          : 'border-white/10 bg-white/5 text-gray-400 hover:border-white/20'
-                      }`}
-                    >
-                      <div className="font-semibold text-xs text-white truncate">{room.name}</div>
-                      <div className="text-[10px] text-[#f3e5ab] truncate mt-0.5">{room.buildingLabel || ''}</div>
-                      {room.isPromoActive && room.promoPrice ? (
-                        <div className="text-xs text-emerald-400 font-bold mt-1 flex items-center gap-1.5 flex-wrap">
-                          <span className="line-through text-gray-400 text-[10px]">₦{room.price.toLocaleString()}</span>
-                          <span>₦{room.promoPrice.toLocaleString()}</span>
-                          <span className="px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[8px] font-bold">PROMO</span>
+                  {rooms.map((room) => {
+                    const avail = portalStore.getRoomCategoryAvailability(room.id, inventoryRooms);
+                    const isSoldOut = !avail.isAvailable;
+                    return (
+                      <button
+                        key={room.id}
+                        type="button"
+                        onClick={() => {
+                          setRoomId(room.id);
+                          setAvailabilityError('');
+                        }}
+                        className={`p-2.5 rounded-xl text-left border transition-all relative ${
+                          roomId === room.id
+                            ? isSoldOut
+                              ? 'border-rose-500 bg-rose-950/40 text-white shadow-md ring-1 ring-rose-500'
+                              : 'border-[#d4af37] bg-[#5c0725]/50 text-white shadow-md ring-1 ring-[#d4af37]'
+                            : isSoldOut
+                            ? 'border-rose-500/30 bg-rose-950/20 text-gray-400 hover:border-rose-500/50 opacity-80'
+                            : 'border-white/10 bg-white/5 text-gray-400 hover:border-white/20'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="font-semibold text-xs text-white truncate">{room.name}</div>
                         </div>
-                      ) : (
-                        <div className="text-xs text-[#d4af37] font-bold mt-1">{room.priceFormatted} <span className="text-[10px] text-gray-400 font-normal">/ nt</span></div>
-                      )}
-                    </button>
-                  ))}
+                        <div className="text-[10px] text-[#f3e5ab] truncate mt-0.5">{room.buildingLabel || ''}</div>
+                        <div className="flex items-center justify-between gap-1 mt-1 flex-wrap">
+                          {room.isPromoActive && room.promoPrice ? (
+                            <div className="text-xs text-emerald-400 font-bold flex items-center gap-1 flex-wrap">
+                              <span className="line-through text-gray-400 text-[10px]">₦{room.price.toLocaleString()}</span>
+                              <span>₦{room.promoPrice.toLocaleString()}</span>
+                              <span className="px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[8px] font-bold">PROMO</span>
+                            </div>
+                          ) : (
+                            <div className="text-xs text-[#d4af37] font-bold">{room.priceFormatted} <span className="text-[10px] text-gray-400 font-normal">/ nt</span></div>
+                          )}
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                            isSoldOut
+                              ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40'
+                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          }`}>
+                            {isSoldOut ? 'Full' : 'Available'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
+
+                {/* Clear Notice if Chosen Price Tier Has No Available Rooms */}
+                {(!selectedAvailability.isAvailable || availabilityError) && (
+                  <div className="mt-3 p-3.5 rounded-2xl bg-rose-950/60 border-2 border-rose-500/60 text-rose-100 text-xs flex items-start gap-2.5 shadow-lg">
+                    <AlertCircle size={18} className="text-rose-400 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <strong className="text-white block text-xs sm:text-sm">
+                        No Room Available at ₦{effectiveNightlyRate.toLocaleString()}/night
+                      </strong>
+                      <span className="text-rose-200 leading-relaxed block">
+                        {availabilityError || getUnavailablePriceMessage(selectedRoom)}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Stay Duration: Choose How Many Days/Nights */}
@@ -851,19 +979,41 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
                 {/* Ultra High-Contrast Luminous Gold Continue Button */}
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
-                  className="w-full py-4 px-6 rounded-xl font-extrabold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shadow-2xl hover:brightness-105 active:scale-[0.99]"
-                  style={{
-                    background: 'linear-gradient(135deg, #ffe58f 0%, #d4af37 50%, #b8860b 100%)',
-                    color: '#000000',
-                    border: '2px solid #fff4cc',
-                    boxShadow: '0 6px 24px rgba(212, 175, 55, 0.55)',
-                    fontWeight: '900',
-                    letterSpacing: '0.05em'
-                  }}
+                  disabled={!selectedAvailability.isAvailable || isCheckingAvailability}
+                  onClick={handleContinueToGuestInfo}
+                  className="w-full py-4 px-6 rounded-xl font-extrabold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shadow-2xl hover:brightness-105 active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:brightness-100"
+                  style={
+                    !selectedAvailability.isAvailable
+                      ? {
+                          background: 'linear-gradient(135deg, #4c0519 0%, #881337 100%)',
+                          color: '#fecdd3',
+                          border: '2px solid #fb7185',
+                          fontWeight: '900',
+                          letterSpacing: '0.04em'
+                        }
+                      : {
+                          background: 'linear-gradient(135deg, #ffe58f 0%, #d4af37 50%, #b8860b 100%)',
+                          color: '#000000',
+                          border: '2px solid #fff4cc',
+                          boxShadow: '0 6px 24px rgba(212, 175, 55, 0.55)',
+                          fontWeight: '900',
+                          letterSpacing: '0.05em'
+                        }
+                  }
                 >
-                  <span className="text-black font-extrabold">Continue to Guest Info</span>
-                  <ArrowRight size={18} className="text-black stroke-[3]" />
+                  {isCheckingAvailability ? (
+                    <span>Checking Room Availability...</span>
+                  ) : !selectedAvailability.isAvailable ? (
+                    <>
+                      <AlertCircle size={18} className="text-rose-200 shrink-0" />
+                      <span>No Room Available at ₦{effectiveNightlyRate.toLocaleString()}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-black font-extrabold">Continue to Guest Info</span>
+                      <ArrowRight size={18} className="text-black stroke-[3]" />
+                    </>
+                  )}
                 </button>
               </div>
             </>
@@ -1180,15 +1330,24 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
                 {/* Primary Payment Button */}
                 <button
                   type="button"
-                  disabled={isProcessing}
+                  disabled={isProcessing || !selectedAvailability.isAvailable}
                   onClick={handlePaystackPayment}
-                  className="w-full py-4 px-4 rounded-xl font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_8px_30px_rgba(16,185,129,0.45)] transition-all cursor-pointer active:scale-[0.99] hover:brightness-110 hover:shadow-[0_10px_35px_rgba(16,185,129,0.65)]"
-                  style={{
-                    background: 'linear-gradient(135deg, #059669 0%, #10b981 50%, #047857 100%)',
-                    color: '#ffffff',
-                    border: '2px solid #a7f3d0',
-                    letterSpacing: '0.04em'
-                  }}
+                  className="w-full py-4 px-4 rounded-xl font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_8px_30px_rgba(16,185,129,0.45)] transition-all cursor-pointer active:scale-[0.99] hover:brightness-110 hover:shadow-[0_10px_35px_rgba(16,185,129,0.65)] disabled:opacity-60 disabled:cursor-not-allowed"
+                  style={
+                    !selectedAvailability.isAvailable
+                      ? {
+                          background: 'linear-gradient(135deg, #4c0519 0%, #881337 100%)',
+                          color: '#fecdd3',
+                          border: '2px solid #fb7185',
+                          letterSpacing: '0.04em'
+                        }
+                      : {
+                          background: 'linear-gradient(135deg, #059669 0%, #10b981 50%, #047857 100%)',
+                          color: '#ffffff',
+                          border: '2px solid #a7f3d0',
+                          letterSpacing: '0.04em'
+                        }
+                  }
                 >
                   {isProcessing ? (
                     <span className="flex items-center gap-2">
@@ -1196,7 +1355,12 @@ export default function BookingModal({ isOpen, onClose, preselectedRoomId, onOpe
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/>
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
                       </svg>
-                      Connecting to Paystack Gateway...
+                      Checking Availability &amp; Connecting...
+                    </span>
+                  ) : !selectedAvailability.isAvailable ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <AlertCircle size={16} className="text-rose-200" />
+                      <span>No Room Available at ₦{effectiveNightlyRate.toLocaleString()}</span>
                     </span>
                   ) : (
                     <span className="flex items-center justify-center gap-2">

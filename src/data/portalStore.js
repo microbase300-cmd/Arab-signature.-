@@ -3493,6 +3493,22 @@ export const portalStore = {
     return INITIAL_ROOMS_INVENTORY;
   },
 
+  getRoomCategoryAvailability(roomType, roomsList = null) {
+    const normalizedType = String(roomType || '').trim().toLowerCase();
+    const list = Array.isArray(roomsList) ? roomsList : this.getRooms();
+    const matchingRooms = list.filter(
+      r => String(r.type || '').trim().toLowerCase() === normalizedType
+    );
+    const availableRooms = matchingRooms.filter(r => r.status === 'available');
+    return {
+      total: matchingRooms.length,
+      available: availableRooms.length,
+      unavailable: Math.max(0, matchingRooms.length - availableRooms.length),
+      isAvailable: availableRooms.length > 0,
+      availableRooms
+    };
+  },
+
   updateRoomStatus(roomNumber, newStatus, guestName = null) {
     const rooms = this.getRooms();
     const updated = rooms.map(r => {
