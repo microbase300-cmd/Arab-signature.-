@@ -1928,14 +1928,6 @@ export default function ReceptionPortal({ onNavigate, assignedDesk }) {
             </button>
             <button
               type="button"
-              onClick={() => setIsCheckInModalOpen(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-black text-[#f3e5ab] hover:bg-black/85 font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer border border-[#d4af37]/60"
-            >
-              <Key size={13} className="text-[#d4af37]" />
-              <span>Verify Booking Code</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setPendingBookingsReminder(null)}
               className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1 transition-all cursor-pointer border border-white/15"
               title="Dismiss booking reminder for 5 minutes"
